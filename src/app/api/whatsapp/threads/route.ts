@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { ensureThreadSessionColumn } from "@/core/services/inbox-service";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +9,7 @@ export interface WhatsAppThread {
   phone_number: string;
   customer_name: string | null;
   dni_cuit: string | null;
+  session?: "public" | "tech";
   status: "bot_active" | "requires_human" | "in_human_call" | "resolved";
   assigned_operator: string | null;
   unread_count: number;
@@ -25,43 +27,83 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status");
+    const hasSessionCol = await ensureThreadSessionColumn();
 
     let rows: any[] = [];
     if (status) {
-      rows = await sql`
-        SELECT 
-          id, 
-          phone_number, 
-          customer_name, 
-          dni_cuit, 
-          status, 
-          assigned_operator, 
-          unread_count, 
-          last_message_preview, 
-          last_activity, 
-          created_at
-        FROM whatsapp_threads
-        WHERE status = ${status}
-        ORDER BY last_activity DESC;
-      `;
+      rows = hasSessionCol
+        ? await sql`
+            SELECT
+              id,
+              phone_number,
+              customer_name,
+              dni_cuit,
+              COALESCE(session, 'public') AS session,
+              status,
+              assigned_operator,
+              unread_count,
+              last_message_preview,
+              last_activity,
+              created_at
+            FROM whatsapp_threads
+            WHERE status = ${status}
+            ORDER BY last_activity DESC;
+          `
+        : await sql`
+            SELECT
+              id,
+              phone_number,
+              customer_name,
+              dni_cuit,
+              'public' AS session,
+              status,
+              assigned_operator,
+              unread_count,
+              last_message_preview,
+              last_activity,
+              created_at
+            FROM whatsapp_threads
+            WHERE status = ${status}
+            ORDER BY last_activity DESC;
+          `;
     } else {
-      rows = await sql`
-        SELECT 
-          id, 
-          phone_number, 
-          customer_name, 
-          dni_cuit, 
-          status, 
-          assigned_operator, 
-          unread_count, 
-          last_message_preview, 
-          last_activity, 
-          created_at
-        FROM whatsapp_threads
-        ORDER BY 
-          CASE WHEN status = 'requires_human' THEN 1 WHEN status = 'in_human_call' THEN 2 ELSE 3 END,
-          last_activity DESC;
-      `;
+      rows = hasSessionCol
+        ? await sql`
+            SELECT
+              id,
+              phone_number,
+              customer_name,
+              dni_cuit,
+              COALESCE(session, 'public') AS session,
+              status,
+              assigned_operator,
+              unread_count,
+              last_message_preview,
+              last_activity,
+              created_at
+            FROM whatsapp_threads
+            ORDER BY
+              CASE WHEN status = 'requires_human' THEN 1 WHEN status = 'in_human_call' THEN 2 ELSE 3 END,
+              last_activity DESC;
+          `
+        : await sql`
+            SELECT
+              id,
+              phone_number,
+              customer_name,
+              dni_cuit,
+              'public' AS session,
+              status,
+              assigned_operator,
+              unread_count,
+              last_message_preview,
+              last_activity,
+              created_at
+            FROM whatsapp_threads
+            ORDER BY
+              CASE WHEN status = 'requires_human' THEN 1 WHEN status = 'in_human_call' THEN 2 ELSE 3 END,
+              last_activity DESC;
+          `;
     }
 
     return NextResponse.json({

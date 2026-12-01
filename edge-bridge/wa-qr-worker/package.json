@@ -1,0 +1,23 @@
+{
+  "name": "nora-edge-bridge-wa-qr-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Nora Edge Bridge - Dual WhatsApp QR Worker (Caralita Público + Nora Técnicos) con Auto-Discovery CUBE y Cartucho Remoto",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.16",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4",
+    "tsx": "^4.19.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/qrcode": "^1.5.5",
+    "typescript": "^5.8.0"
+  }
+}

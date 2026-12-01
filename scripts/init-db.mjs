@@ -282,6 +282,7 @@ async function main() {
       phone_number VARCHAR(30) UNIQUE NOT NULL,
       customer_name VARCHAR(120),
       dni_cuit VARCHAR(20),
+      session VARCHAR(20) DEFAULT 'public',
       status VARCHAR(30) DEFAULT 'bot_active',
       assigned_operator VARCHAR(60),
       unread_count INT DEFAULT 0,
@@ -289,6 +290,10 @@ async function main() {
       last_activity TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
       created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
     );
+  `;
+  await sql`
+    ALTER TABLE whatsapp_threads
+    ADD COLUMN IF NOT EXISTS session VARCHAR(20) DEFAULT 'public';
   `;
   console.log("✅ Tabla 'whatsapp_threads' verificada.");
 

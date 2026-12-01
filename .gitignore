@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# edge-bridge whatsapp sessions & standalone worker deps
+.sessions/
+edge-bridge/wa-qr-worker/node_modules/

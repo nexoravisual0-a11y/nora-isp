@@ -1,0 +1,875 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as baileys from "@whiskeysockets/baileys";
+import type { WASocket, WAMessage } from "@whiskeysockets/baileys";
+import pino from "pino";
+import QRCode from "qrcode";
+import {
+  discoverCubeEnvironment,
+  hydrateRemoteCartridge,
+  type CartridgeHydrationResult,
+  type CubeDiscoveryResult,
+} from "../../auto-discovery.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const WORKER_ROOT = path.resolve(__dirname, "..");
+const SESSIONS_ROOT = path.join(WORKER_ROOT, ".sessions");
+
+/**
+ * Carga liviana de .env sin dependencias adicionales:
+ * Prioridad: variables ya exportadas > wa-qr-worker/.env > raíz .env.local
+ */
+function loadLocalEnvFiles(): void {
+  const candidates = [
+    path.join(WORKER_ROOT, ".env"),
+    path.resolve(WORKER_ROOT, "../../.env.local"),
+  ];
+
+  for (const filePath of candidates) {
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const raw = fs.readFileSync(filePath, "utf-8");
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const eqIdx = trimmed.indexOf("=");
+        if (eqIdx <= 0) continue;
+        const key = trimmed.slice(0, eqIdx).trim();
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1);
+        }
+        if (process.env[key] === undefined) {
+          process.env[key] = val;
+        }
+      }
+    } catch (err) {
+      console.warn(`[WA-WORKER] No se pudo leer ${filePath}:`, err);
+    }
+  }
+}
+
+loadLocalEnvFiles();
+
+const WORKER_PORT = Number(process.env.WA_WORKER_PORT || 3030);
+const NORA_CORE_URL = (process.env.NORA_CORE_URL || "http://localhost:3000").replace(/\/+$/, "");
+const TENANT_TOKEN = (process.env.TENANT_TOKEN || "carale-dev-token").trim();
+const EDGE_BRIDGE_SECRET = (process.env.EDGE_BRIDGE_SECRET || "").trim();
+
+const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
+
+export type SessionKey = "public" | "tech";
+
+interface SessionRuntimeState {
+  session: SessionKey;
+  label: string;
+  roleDescription: string;
+  connected: boolean;
+  status: "initializing" | "qr_ready" | "connected" | "reconnecting" | "logged_out" | "disabled";
+  qrDataUrl: string | null;
+  phoneNumber: string | null;
+  lastEventAt: string;
+  lastError: string | null;
+  socket: WASocket | null;
+  reconnectTimer: NodeJS.Timeout | null;
+}
+
+let cubeDiscovery: CubeDiscoveryResult | null = null;
+let cartridgeState: CartridgeHydrationResult | null = null;
+
+const sessions: Record<SessionKey, SessionRuntimeState> = {
+  public: {
+    session: "public",
+    label: "Línea 1: Caralita Público",
+    roleDescription: "Atención de abonados, reclamos FTTH, planes y cobranzas",
+    connected: false,
+    status: "initializing",
+    qrDataUrl: null,
+    phoneNumber: null,
+    lastEventAt: new Date().toISOString(),
+    lastError: null,
+    socket: null,
+    reconnectTimer: null,
+  },
+  tech: {
+    session: "tech",
+    label: "Línea 2: Nora Técnicos",
+    roleDescription: "Cuadrillas en calle, órdenes activas, potencia dBm y soporte N3",
+    connected: false,
+    status: "initializing",
+    qrDataUrl: null,
+    phoneNumber: null,
+    lastEventAt: new Date().toISOString(),
+    lastError: null,
+    socket: null,
+    reconnectTimer: null,
+  },
+};
+
+function resolveMakeWASocket(): typeof baileys.makeWASocket {
+  const mod = baileys as unknown as {
+    makeWASocket?: typeof baileys.makeWASocket;
+    default?: typeof baileys.makeWASocket;
+  };
+  const fn = mod.makeWASocket || mod.default;
+  if (typeof fn !== "function") {
+    throw new Error("No se pudo resolver makeWASocket desde @whiskeysockets/baileys");
+  }
+  return fn;
+}
+
+function extractPhoneFromJid(jid: string | undefined | null): string | null {
+  if (!jid) return null;
+  const userPart = jid.split("@")[0]?.split(":")[0] || "";
+  const digits = userPart.replace(/\D/g, "");
+  return digits ? `+${digits}` : null;
+}
+
+function extractMessageText(msg: WAMessage): string {
+  const m = msg.message;
+  if (!m) return "";
+  if (m.conversation) return m.conversation.trim();
+  if (m.extendedTextMessage?.text) return m.extendedTextMessage.text.trim();
+  if (m.imageMessage?.caption) return m.imageMessage.caption.trim();
+  if (m.videoMessage?.caption) return m.videoMessage.caption.trim();
+  if (m.documentMessage?.caption) return m.documentMessage.caption.trim();
+  if (m.buttonsResponseMessage?.selectedDisplayText) {
+    return m.buttonsResponseMessage.selectedDisplayText.trim();
+  }
+  if (m.listResponseMessage?.title) return m.listResponseMessage.title.trim();
+  return "";
+}
+
+async function forwardInboundToNoraCore(params: {
+  session: SessionKey;
+  from: string;
+  pushName: string | null;
+  text: string;
+  externalMessageId: string | null;
+}): Promise<void> {
+  if (cartridgeState?.killSwitch || cartridgeState?.active === false) {
+    console.warn(`[WA-WORKER:${params.session}] Kill-switch activo; mensaje de ${params.from} ignorado.`);
+    return;
+  }
+
+  const webhookPath = cartridgeState?.cartridge.webhookTarget || "/api/webhooks/whatsapp";
+  const targetUrl = `${NORA_CORE_URL}${webhookPath.startsWith("/") ? "" : "/"}${webhookPath}`;
+
+  try {
+    const res = await fetch(targetUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(EDGE_BRIDGE_SECRET ? { "x-bridge-secret": EDGE_BRIDGE_SECRET } : {}),
+      },
+      body: JSON.stringify({
+        source: "edge-bridge-qr",
+        session: params.session,
+        from: params.from,
+        pushName: params.pushName,
+        text: params.text,
+        externalMessageId: params.externalMessageId,
+      }),
+    });
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      console.error(
+        `[WA-WORKER:${params.session}] Error reenviando a Nora Core (HTTP ${res.status}): ${errTxt.slice(0, 200)}`
+      );
+    } else {
+      console.log(
+        `[WA-WORKER:${params.session}] Mensaje de ${params.from} reenviado a ${targetUrl} OK.`
+      );
+    }
+  } catch (err) {
+    console.error(
+      `[WA-WORKER:${params.session}] No se pudo contactar a Nora Core (${targetUrl}):`,
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+}
+
+/**
+ * Inicia y mantiene viva una sesión de Baileys con credenciales persistentes en .sessions/<sessionKey>
+ */
+async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
+  const state = sessions[sessionKey];
+
+  if (state.reconnectTimer) {
+    clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = null;
+  }
+
+  const sessionDir = path.join(SESSIONS_ROOT, sessionKey);
+  fs.mkdirSync(sessionDir, { recursive: true });
+
+  try {
+    const { state: authState, saveCreds } = await baileys.useMultiFileAuthState(sessionDir);
+    const { version } = await baileys.fetchLatestBaileysVersion().catch(() => ({
+      version: [2, 3000, 1020608496] as [number, number, number],
+    }));
+
+    const makeWASocket = resolveMakeWASocket();
+    const sock = makeWASocket({
+      version,
+      auth: authState,
+      logger,
+      printQRInTerminal: false,
+      browser: baileys.Browsers.ubuntu(
+        sessionKey === "public" ? "Caralita-Publico" : "Nora-Tecnicos"
+      ),
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+    });
+
+    state.socket = sock;
+    state.status = "initializing";
+    state.lastError = null;
+    state.lastEventAt = new Date().toISOString();
+
+    sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("connection.update", async (update) => {
+      const { connection, lastDisconnect, qr } = update;
+      state.lastEventAt = new Date().toISOString();
+
+      if (qr) {
+        try {
+          state.qrDataUrl = await QRCode.toDataURL(qr, {
+            width: 300,
+            margin: 2,
+            color: { dark: "#0f172a", light: "#ffffff" },
+          });
+          state.connected = false;
+          state.status = "qr_ready";
+          state.phoneNumber = null;
+          console.log(
+            `📱 [WA-WORKER:${sessionKey}] QR listo para vincular en http://localhost:${WORKER_PORT}/qr`
+          );
+        } catch (qrErr) {
+          state.lastError = qrErr instanceof Error ? qrErr.message : String(qrErr);
+        }
+      }
+
+      if (connection === "open") {
+        state.connected = true;
+        state.status = "connected";
+        state.qrDataUrl = null;
+        state.lastError = null;
+        state.phoneNumber = extractPhoneFromJid(sock.user?.id);
+        console.log(
+          `✅ [WA-WORKER:${sessionKey}] CONECTADA — Número vinculado: ${state.phoneNumber || "desconocido"}`
+        );
+      }
+
+      if (connection === "close") {
+        state.connected = false;
+        state.socket = null;
+        const statusCode = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output
+          ?.statusCode;
+        const isLoggedOut = statusCode === baileys.DisconnectReason.loggedOut;
+
+        if (isLoggedOut) {
+          state.status = "logged_out";
+          state.qrDataUrl = null;
+          state.phoneNumber = null;
+          state.lastError = "Sesión cerrada desde el teléfono. Limpiando credenciales para generar nuevo QR...";
+          console.warn(
+            `⚠️ [WA-WORKER:${sessionKey}] LoggedOut detectado. Limpiando ${sessionDir} y regenerando QR...`
+          );
+          try {
+            fs.rmSync(sessionDir, { recursive: true, force: true });
+          } catch {
+            // ignorar error de borrado
+          }
+          state.reconnectTimer = setTimeout(() => {
+            startBaileysSession(sessionKey).catch(console.error);
+          }, 3000);
+        } else {
+          state.status = "reconnecting";
+          state.lastError = `Desconexión temporal (code=${statusCode ?? "unknown"}). Reintentando...`;
+          console.warn(
+            `🔄 [WA-WORKER:${sessionKey}] Desconexión (code=${statusCode ?? "unknown"}). Reconectando en 4s...`
+          );
+          state.reconnectTimer = setTimeout(() => {
+            startBaileysSession(sessionKey).catch(console.error);
+          }, 4000);
+        }
+      }
+    });
+
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+      if (type !== "notify") return;
+
+      for (const msg of messages) {
+        const remoteJid = msg.key.remoteJid || "";
+        // Reglas estrictas: ignorar propios, grupos (@g.us) y estados (status@broadcast)
+        if (!remoteJid) continue;
+        if (msg.key.fromMe) continue;
+        if (remoteJid.endsWith("@g.us")) continue;
+        if (remoteJid === "status@broadcast") continue;
+
+        const text = extractMessageText(msg);
+        if (!text) continue;
+
+        const from = extractPhoneFromJid(remoteJid);
+        if (!from) continue;
+
+        const pushName = msg.pushName || null;
+        const externalMessageId = msg.key.id || null;
+
+        console.log(
+          `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`
+        );
+
+        await forwardInboundToNoraCore({
+          session: sessionKey,
+          from,
+          pushName,
+          text,
+          externalMessageId,
+        });
+      }
+    });
+  } catch (err) {
+    state.connected = false;
+    state.status = "reconnecting";
+    state.lastError = err instanceof Error ? err.message : String(err);
+    console.error(`[WA-WORKER:${sessionKey}] Error iniciando sesión:`, state.lastError);
+    state.reconnectTimer = setTimeout(() => {
+      startBaileysSession(sessionKey).catch(console.error);
+    }, 6000);
+  }
+}
+
+function serializeStatus() {
+  const serializeSession = (s: SessionRuntimeState) => ({
+    session: s.session,
+    label: s.label,
+    roleDescription: s.roleDescription,
+    connected: s.connected,
+    status: s.status,
+    qrDataUrl: s.qrDataUrl,
+    phoneNumber: s.phoneNumber,
+    lastEventAt: s.lastEventAt,
+    lastError: s.lastError,
+  });
+
+  return {
+    ok: true,
+    service: "nora-edge-bridge-wa-qr-worker",
+    workerPort: WORKER_PORT,
+    coreUrl: NORA_CORE_URL,
+    cubeDiscovery,
+    cartridge: cartridgeState,
+    sessions: {
+      public: serializeSession(sessions.public),
+      tech: serializeSession(sessions.tech),
+    },
+  };
+}
+
+function renderQrDashboardHtml(): string {
+  return `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nora Edge Bridge • Emparejamiento Dual QR</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #020617;
+      --panel: #0f172a;
+      --panel-2: #111827;
+      --border: #1e293b;
+      --cyan: #06b6d4;
+      --cyan-soft: rgba(6, 182, 212, 0.14);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 20% 0%, rgba(6,182,212,0.12), transparent 45%), var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      min-height: 100vh;
+      padding: 28px 20px 48px;
+    }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+    .brand h1 {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--cyan);
+      box-shadow: 0 0 12px var(--cyan);
+    }
+    .brand p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .assembly-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      margin-bottom: 26px;
+    }
+    .stat-card {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .stat-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .stat-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stat-sub { font-size: 11px; color: var(--muted); margin-top: 4px; font-family: ui-monospace, monospace; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .badge-cyan { background: var(--cyan-soft); color: #67e8f9; border: 1px solid rgba(6,182,212,0.35); }
+    .badge-green { background: var(--emerald-soft); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+    .badge-amber { background: rgba(245,158,11,0.14); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
+    .badge-rose { background: rgba(244,63,94,0.14); color: #fb7185; border: 1px solid rgba(244,63,94,0.35); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: linear-gradient(180deg, rgba(15,23,42,0.95), rgba(2,6,23,0.95));
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .card-title { font-size: 17px; font-weight: 800; color: #fff; }
+    .card-desc { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .session-pill { font-family: ui-monospace, monospace; font-size: 11px; color: #38bdf8; }
+    .qr-stage {
+      min-height: 290px;
+      border-radius: 16px;
+      border: 1px dashed #334155;
+      background: rgba(2, 6, 23, 0.75);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      text-align: center;
+      gap: 12px;
+    }
+    .qr-stage img {
+      width: 240px;
+      height: 240px;
+      border-radius: 14px;
+      background: #fff;
+      padding: 8px;
+      box-shadow: 0 0 30px rgba(6, 182, 212, 0.2);
+    }
+    .connected-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .connected-icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      border: 2px solid var(--emerald);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      color: var(--emerald);
+    }
+    .phone-num {
+      font-family: ui-monospace, monospace;
+      font-size: 20px;
+      font-weight: 800;
+      color: #ecfdf5;
+    }
+    .footer-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      font-family: ui-monospace, monospace;
+    }
+    .error-msg { font-size: 11px; color: #fda4af; max-width: 300px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1><span class="dot"></span> NORA EDGE BRIDGE · NOC QR PANEL</h1>
+        <p>Ensamble automático no invasivo · Doble Canal WhatsApp QR + Auto-Discovery CUBE</p>
+      </div>
+      <div id="sync-indicator" class="badge badge-cyan">Sincronizando estado...</div>
+    </header>
+
+    <section class="assembly-bar">
+      <div class="stat-card">
+        <div class="stat-label">Cartucho Remoto (Tenant)</div>
+        <div class="stat-val" id="cartridge-name">—</div>
+        <div class="stat-sub" id="cartridge-source">Cargando...</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Estado / Kill-Switch</div>
+        <div class="stat-val" id="cartridge-active">—</div>
+        <div class="stat-sub" id="core-url">Core: —</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Auto-Discovery CUBE</div>
+        <div class="stat-val" id="cube-mode">—</div>
+        <div class="stat-sub" id="cube-reason">Escaneando entorno...</div>
+      </div>
+    </section>
+
+    <main class="grid">
+      <article class="card" id="card-public">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Línea 1: Caralita Público</div>
+            <div class="card-desc">Atención de abonados, reclamos FTTH, planes y cobranzas</div>
+          </div>
+          <span id="badge-public" class="badge badge-amber">Iniciando</span>
+        </div>
+        <div class="qr-stage" id="stage-public">
+          <div style="color:#94a3b8;font-size:13px;">Generando código QR de WhatsApp...</div>
+        </div>
+        <div class="footer-meta">
+          <span class="session-pill">session: "public"</span>
+          <span id="time-public">—</span>
+        </div>
+      </article>
+
+      <article class="card" id="card-tech">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Línea 2: Nora Técnicos</div>
+            <div class="card-desc">Cuadrillas en calle, órdenes activas, potencia dBm y soporte N3</div>
+          </div>
+          <span id="badge-tech" class="badge badge-amber">Iniciando</span>
+        </div>
+        <div class="qr-stage" id="stage-tech">
+          <div style="color:#94a3b8;font-size:13px;">Generando código QR de WhatsApp...</div>
+        </div>
+        <div class="footer-meta">
+          <span class="session-pill">session: "tech"</span>
+          <span id="time-tech">—</span>
+        </div>
+      </article>
+    </main>
+  </div>
+
+  <script>
+    function renderSession(key, s) {
+      const badge = document.getElementById("badge-" + key);
+      const stage = document.getElementById("stage-" + key);
+      const timeEl = document.getElementById("time-" + key);
+
+      if (timeEl && s.lastEventAt) {
+        timeEl.textContent = "Evento: " + new Date(s.lastEventAt).toLocaleTimeString();
+      }
+
+      if (s.connected) {
+        badge.className = "badge badge-green";
+        badge.textContent = "CONECTADA";
+        stage.innerHTML =
+          '<div class="connected-box">' +
+            '<div class="connected-icon">✓</div>' +
+            '<div class="badge badge-green">SESIÓN ACTIVA</div>' +
+            '<div class="phone-num">' + (s.phoneNumber || "Número vinculado") + '</div>' +
+            '<div style="font-size:12px;color:#94a3b8;">Escuchando mensajes entrantes en tiempo real</div>' +
+          '</div>';
+        return;
+      }
+
+      if (s.qrDataUrl) {
+        badge.className = "badge badge-cyan";
+        badge.textContent = "ESCANEAR QR";
+        stage.innerHTML =
+          '<img src="' + s.qrDataUrl + '" alt="QR ' + key + '" />' +
+          '<div style="font-size:12px;color:#cbd5e1;">Abrí WhatsApp → Dispositivos vinculados → Vincular dispositivo</div>';
+        return;
+      }
+
+      badge.className = s.status === "logged_out" ? "badge badge-rose" : "badge badge-amber";
+      badge.textContent = (s.status || "iniciando").toUpperCase();
+      stage.innerHTML =
+        '<div style="color:#94a3b8;font-size:13px;">Preparando socket Baileys (' + s.status + ')...</div>' +
+        (s.lastError ? '<div class="error-msg">' + s.lastError + '</div>' : "");
+    }
+
+    async function refreshStatus() {
+      const syncEl = document.getElementById("sync-indicator");
+      try {
+        const res = await fetch("/status", { cache: "no-store" });
+        const data = await res.json();
+
+        syncEl.className = "badge badge-green";
+        syncEl.textContent = "LIVE • :" + data.workerPort;
+
+        const cart = data.cartridge;
+        if (cart) {
+          document.getElementById("cartridge-name").textContent = cart.cartridge?.ispName || "CARALE";
+          document.getElementById("cartridge-source").textContent =
+            "Origen: " + cart.source + " • v" + (cart.cartridge?.version || "1.0");
+          document.getElementById("cartridge-active").innerHTML = cart.killSwitch || !cart.active
+            ? '<span class="badge badge-rose">KILL-SWITCH ACTIVO</span>'
+            : '<span class="badge badge-green">ACTIVO</span>';
+          document.getElementById("core-url").textContent = "Core: " + cart.coreUrl;
+        }
+
+        const cube = data.cubeDiscovery;
+        if (cube) {
+          document.getElementById("cube-mode").innerHTML = cube.mode === "live"
+            ? '<span class="badge badge-green">LIVE (' + cube.adapter + ')</span>'
+            : '<span class="badge badge-amber">MOCK (' + cube.adapter + ')</span>';
+          document.getElementById("cube-reason").textContent = cube.targetUrl || cube.reason;
+        }
+
+        if (data.sessions?.public) renderSession("public", data.sessions.public);
+        if (data.sessions?.tech) renderSession("tech", data.sessions.tech);
+      } catch (e) {
+        syncEl.className = "badge badge-rose";
+        syncEl.textContent = "WORKER OFFLINE";
+      }
+    }
+
+    refreshStatus();
+    setInterval(refreshStatus, 3000);
+  </script>
+</body>
+</html>`;
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk.toString();
+      if (raw.length > 1024 * 1024) {
+        reject(new Error("Payload excede límite de 1MB"));
+      }
+    });
+    req.on("end", () => {
+      if (!raw.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error("JSON inválido en el cuerpo de la solicitud"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res: http.ServerResponse, statusCode: number, payload: unknown): void {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function createWorkerHttpServer(): http.Server {
+  return http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    const pathname = urlObj.pathname;
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, x-bridge-secret, x-tenant-token",
+      });
+      res.end();
+      return;
+    }
+
+    if (req.method === "GET" && (pathname === "/" || pathname === "/qr")) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(renderQrDashboardHtml());
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/status") {
+      sendJson(res, 200, serializeStatus());
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/whatsapp/send") {
+      const incomingSecret = String(req.headers["x-bridge-secret"] || "").trim();
+      if (EDGE_BRIDGE_SECRET && incomingSecret !== EDGE_BRIDGE_SECRET) {
+        sendJson(res, 401, { ok: false, error: "x-bridge-secret inválido o ausente." });
+        return;
+      }
+
+      if (cartridgeState?.killSwitch || cartridgeState?.active === false) {
+        sendJson(res, 403, { ok: false, error: "Bridge deshabilitado por kill-switch del tenant." });
+        return;
+      }
+
+      try {
+        const body = await readJsonBody(req);
+        const sessionKey: SessionKey = body.session === "tech" ? "tech" : "public";
+        const toRaw = String(body.to || "").trim();
+        const text = String(body.text || "").trim();
+
+        if (!toRaw || !text) {
+          sendJson(res, 400, { ok: false, error: "Los campos 'to' y 'text' son obligatorios." });
+          return;
+        }
+
+        const targetSession = sessions[sessionKey];
+        if (!targetSession.connected || !targetSession.socket) {
+          sendJson(res, 503, {
+            ok: false,
+            error: `La sesión WhatsApp "${sessionKey}" (${targetSession.label}) no está conectada.`,
+            status: targetSession.status,
+          });
+          return;
+        }
+
+        const cleanDigits = toRaw.replace(/\D/g, "");
+        if (cleanDigits.length < 8) {
+          sendJson(res, 400, { ok: false, error: `Número destino inválido: "${toRaw}"` });
+          return;
+        }
+
+        const jid = `${cleanDigits}@s.whatsapp.net`;
+        const sent = await targetSession.socket.sendMessage(jid, { text });
+
+        console.log(`📤 [WA-WORKER:${sessionKey}] Enviado a +${cleanDigits} (ID: ${sent?.key?.id})`);
+        sendJson(res, 200, {
+          ok: true,
+          session: sessionKey,
+          to: `+${cleanDigits}`,
+          messageId: sent?.key?.id || null,
+        });
+      } catch (err) {
+        console.error("[WA-WORKER SEND ERROR]:", err);
+        sendJson(res, 500, {
+          ok: false,
+          error: err instanceof Error ? err.message : "Error interno enviando mensaje WhatsApp",
+        });
+      }
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: `Ruta no encontrada: ${pathname}` });
+  });
+}
+
+async function bootstrap(): Promise<void> {
+  console.log("==================================================================");
+  console.log("🚀 NORA EDGE BRIDGE — DUAL WHATSAPP QR WORKER");
+  console.log("==================================================================");
+
+  // 1. Auto-Descubrimiento no invasivo de ISPCube
+  cubeDiscovery = await discoverCubeEnvironment();
+  console.log(
+    `🔍 [AUTO-DISCOVERY CUBE] Modo: ${cubeDiscovery.mode.toUpperCase()} (${cubeDiscovery.adapter})`
+  );
+  console.log(`   ↳ Detalle: ${cubeDiscovery.reason}`);
+  if (cubeDiscovery.lanSubnetsDetected.length > 0) {
+    console.log(`   ↳ Subredes LAN detectadas: ${cubeDiscovery.lanSubnetsDetected.join(", ")}`);
+  }
+
+  // 2. Hidratación de Cartucho Remoto desde Nora Core
+  cartridgeState = await hydrateRemoteCartridge(TENANT_TOKEN, NORA_CORE_URL);
+  console.log(
+    `📦 [CARTRIDGE] Tenant: ${cartridgeState.cartridge.ispName} | Origen: ${cartridgeState.source} | Activo: ${
+      cartridgeState.active ? "SÍ" : "NO (KILL-SWITCH)"
+    }`
+  );
+  if (cartridgeState.error) {
+    console.warn(`   ↳ Aviso: ${cartridgeState.error}`);
+  }
+
+  // 3. Levantar servidor HTTP en :3030 (/qr, /status, /api/whatsapp/send)
+  const server = createWorkerHttpServer();
+  server.listen(WORKER_PORT, "0.0.0.0", () => {
+    console.log(`🌐 [HTTP SERVER] Panel QR activo en: http://localhost:${WORKER_PORT}/qr`);
+    console.log(`📊 [HTTP SERVER] Estado JSON en:     http://localhost:${WORKER_PORT}/status`);
+    console.log(
+      `📤 [HTTP SERVER] Outbound API en:    POST http://localhost:${WORKER_PORT}/api/whatsapp/send`
+    );
+    console.log("==================================================================");
+  });
+
+  // 4. Iniciar las 2 sesiones independientes de Baileys (si el cartucho no tiene kill-switch)
+  if (cartridgeState.killSwitch || !cartridgeState.active) {
+    console.error("🛑 [KILL-SWITCH] Cartucho desactivado o token rechazado. Sesiones QR en pausa.");
+    sessions.public.status = "disabled";
+    sessions.tech.status = "disabled";
+    return;
+  }
+
+  await Promise.all([startBaileysSession("public"), startBaileysSession("tech")]);
+}
+
+bootstrap().catch((err) => {
+  console.error("❌ [WA-WORKER FATAL]:", err);
+  process.exit(1);
+});
