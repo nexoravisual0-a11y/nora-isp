@@ -56,10 +56,14 @@ loadLocalEnvFiles();
 
 const WORKER_PORT = Number(process.env.WA_WORKER_PORT || 3030);
 const NORA_CORE_URL = (process.env.NORA_CORE_URL || "http://localhost:3000").replace(/\/+$/, "");
+const NORA_CLOUD_URL = (process.env.NORA_CLOUD_URL || "https://nora-isp.vercel.app").replace(/\/+$/, "");
 const TENANT_TOKEN = (process.env.TENANT_TOKEN || "carale-dev-token").trim();
 const EDGE_BRIDGE_SECRET = (process.env.EDGE_BRIDGE_SECRET || "").trim();
 
 const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
+
+let lastCloudPushOk: boolean | null = null;
+let cloudPushInFlight = false;
 
 export type SessionKey = "public" | "tech";
 
@@ -250,6 +254,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           console.log(
             `📱 [WA-WORKER:${sessionKey}] QR listo para vincular en http://localhost:${WORKER_PORT}/qr`
           );
+          void pushQrStatusToCloud(`qr:${sessionKey}`);
         } catch (qrErr) {
           state.lastError = qrErr instanceof Error ? qrErr.message : String(qrErr);
         }
@@ -264,6 +269,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
         console.log(
           `✅ [WA-WORKER:${sessionKey}] CONECTADA — Número vinculado: ${state.phoneNumber || "desconocido"}`
         );
+        void pushQrStatusToCloud(`open:${sessionKey}`);
       }
 
       if (connection === "close") {
@@ -286,6 +292,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           } catch {
             // ignorar error de borrado
           }
+          void pushQrStatusToCloud(`logged_out:${sessionKey}`);
           state.reconnectTimer = setTimeout(() => {
             startBaileysSession(sessionKey).catch(console.error);
           }, 3000);
@@ -295,6 +302,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           console.warn(
             `🔄 [WA-WORKER:${sessionKey}] Desconexión (code=${statusCode ?? "unknown"}). Reconectando en 4s...`
           );
+          void pushQrStatusToCloud(`close:${sessionKey}`);
           state.reconnectTimer = setTimeout(() => {
             startBaileysSession(sessionKey).catch(console.error);
           }, 4000);
@@ -821,6 +829,78 @@ function createWorkerHttpServer(): http.Server {
   });
 }
 
+async function pushQrStatusToCloud(trigger = "interval"): Promise<void> {
+  if (cloudPushInFlight && trigger === "interval") return;
+  cloudPushInFlight = true;
+
+  const bodyPayload = JSON.stringify({
+    cartridge: cartridgeState,
+    cubeDiscovery,
+    sessions: {
+      public: {
+        status: sessions.public.status,
+        connected: sessions.public.connected,
+        qrDataUrl: sessions.public.qrDataUrl,
+        phoneNumber: sessions.public.phoneNumber,
+        lastEventAt: sessions.public.lastEventAt,
+      },
+      tech: {
+        status: sessions.tech.status,
+        connected: sessions.tech.connected,
+        qrDataUrl: sessions.tech.qrDataUrl,
+        phoneNumber: sessions.tech.phoneNumber,
+        lastEventAt: sessions.tech.lastEventAt,
+      },
+    },
+  });
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(EDGE_BRIDGE_SECRET ? { "x-bridge-secret": EDGE_BRIDGE_SECRET } : {}),
+  };
+
+  const targets = Array.from(new Set([NORA_CLOUD_URL, NORA_CORE_URL].filter(Boolean)));
+
+  try {
+    await Promise.all(
+      targets.map(async (baseUrl) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+          const res = await fetch(`${baseUrl}/api/bridge/qr-status`, {
+            method: "POST",
+            headers,
+            body: bodyPayload,
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (baseUrl === NORA_CLOUD_URL) {
+            if (res.ok && lastCloudPushOk !== true) {
+              console.log(`☁️ [CLOUD SYNC] Estado QR sincronizado con ${NORA_CLOUD_URL} OK.`);
+              lastCloudPushOk = true;
+            } else if (!res.ok && lastCloudPushOk !== false) {
+              console.warn(`⚠️ [CLOUD SYNC] ${NORA_CLOUD_URL} respondió HTTP ${res.status}.`);
+              lastCloudPushOk = false;
+            }
+          }
+        } catch (err) {
+          clearTimeout(timer);
+          if (baseUrl === NORA_CLOUD_URL && lastCloudPushOk !== false) {
+            console.warn(
+              `⚠️ [CLOUD SYNC] No se pudo empujar estado QR a ${NORA_CLOUD_URL}: ${
+                err instanceof Error ? err.message : String(err)
+              }`
+            );
+            lastCloudPushOk = false;
+          }
+        }
+      })
+    );
+  } finally {
+    cloudPushInFlight = false;
+  }
+}
+
 async function bootstrap(): Promise<void> {
   console.log("==================================================================");
   console.log("🚀 NORA EDGE BRIDGE — DUAL WHATSAPP QR WORKER");
@@ -855,6 +935,7 @@ async function bootstrap(): Promise<void> {
     console.log(
       `📤 [HTTP SERVER] Outbound API en:    POST http://localhost:${WORKER_PORT}/api/whatsapp/send`
     );
+    console.log(`☁️ [CLOUD SYNC]  Destino nube:       ${NORA_CLOUD_URL}/api/bridge/qr-status`);
     console.log("==================================================================");
   });
 
@@ -867,6 +948,12 @@ async function bootstrap(): Promise<void> {
   }
 
   await Promise.all([startBaileysSession("public"), startBaileysSession("tech")]);
+
+  // 5. Sincronización periódica cada 3s hacia la nube (Vercel) y Core local
+  void pushQrStatusToCloud("bootstrap");
+  setInterval(() => {
+    void pushQrStatusToCloud("interval");
+  }, 3000);
 }
 
 bootstrap().catch((err) => {
