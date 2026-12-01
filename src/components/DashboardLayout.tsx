@@ -29,6 +29,7 @@ import NoraCopilot from "@/components/NoraCopilot";
 import NexoraBadge from "@/components/ui/NexoraBadge";
 import AdminCommercialPlansModal from "@/components/AdminCommercialPlansModal";
 import WhatsAppInboxModal from "@/components/WhatsAppInboxModal";
+import WhatsAppAgentQrModal from "@/components/WhatsAppAgentQrModal";
 import { CaraleLogo } from "@/components/ui/CaraleLogo";
 
 interface SidebarLink {
@@ -52,8 +53,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
   const [showNotification, setShowNotification] = useState(true);
-  const [showQrModal, setShowQrModal] = useState(false);
-  const [showTechQrModal, setShowTechQrModal] = useState(false);
+  const [showAgentQrModal, setShowAgentQrModal] = useState(false);
+  const [qrHighlightSession, setQrHighlightSession] = useState<"public" | "tech" | null>(null);
   const [showCopilot, setShowCopilot] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
   const [showInboxModal, setShowInboxModal] = useState(false);
@@ -357,26 +358,31 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               />
             </div>
 
-            {/* Botón Compartir Portal Público */}
+            {/* Botón QR WhatsApp Caralita (Atención al Público) */}
             <button
-              onClick={() => setShowQrModal(true)}
+              onClick={() => {
+                setQrHighlightSession("public");
+                setShowAgentQrModal(true);
+              }}
               className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-xs font-semibold text-cyan-300 hover:text-white shadow-sm transition shrink-0"
-              title="Compartir enlace público del Portal de Clientes con Caralita"
+              title="Vincular número WhatsApp QR de Caralita (Atención al Público) y acceso a /portal"
             >
               <QrCode className="h-3.5 w-3.5 text-cyan-400" />
-              <span className="hidden 2xl:inline">Compartir Portal</span>
-              <span className="2xl:hidden hidden sm:inline">Portal QR</span>
+              <span className="hidden sm:inline">QR Caralita</span>
             </button>
 
-            {/* Botón QR Acceso Cuadrilla 1 (Uso Interno) */}
+            {/* Botón QR WhatsApp Nora Técnicos (Cuadrillas en Calle) */}
             <button
-              onClick={() => setShowTechQrModal(true)}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-300 hover:text-white shadow-sm transition shrink-0"
-              title="Código QR de autenticación e identidad para Cuadrilla 1"
+              onClick={() => {
+                setQrHighlightSession("tech");
+                setShowAgentQrModal(true);
+              }}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 hover:text-white shadow-sm transition shrink-0"
+              title="Vincular número WhatsApp QR de Nora (Técnicos de Calle) y acceso a /tecnicos"
             >
-              <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
-              <span className="hidden xl:inline">QR Cuadrilla 1</span>
-              <span className="xl:hidden hidden sm:inline">Cuadrilla 1</span>
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden xl:inline">QR Nora Técnicos</span>
+              <span className="xl:hidden hidden sm:inline">QR Técnicos</span>
             </button>
 
             {/* Perfil Admin CARALE */}
@@ -414,99 +420,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <main className="flex-1 w-full min-w-0 overflow-y-visible lg:overflow-y-auto">{children}</main>
       </div>
 
-      {/* Modal QR Portal Público */}
-      {showQrModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="relative w-full max-w-sm rounded-2xl border border-slate-700/80 bg-slate-900/95 shadow-2xl backdrop-blur-2xl p-6 text-slate-100 text-center">
-            <button
-              type="button"
-              onClick={() => setShowQrModal(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
-              title="Cerrar modal"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-blue-600/20 text-cyan-400 border border-cyan-500/30 mb-4 shadow-inner">
-              <QrCode className="h-6 w-6" />
-            </div>
-
-            <h3 className="text-base font-bold text-white tracking-tight">
-              Portal Público de Clientes
-            </h3>
-            <p className="text-xs text-slate-400 mt-1 mb-5">
-              Escanea el código QR para ingresar a la autogestión y soporte con Caralita
-            </p>
-
-            <div className="mx-auto w-[250px] h-[250px] bg-white p-2 rounded-2xl shadow-xl border border-slate-700 flex items-center justify-center">
-              <img
-                src="https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=https://nora-isp.vercel.app/portal"
-                alt="QR Portal"
-                className="mx-auto rounded-lg"
-              />
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-slate-800 space-y-2">
-              <a
-                href="/portal"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-cyan-400 hover:text-cyan-300 font-mono hover:underline"
-              >
-                <span>https://nora-isp.vercel.app/portal</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal QR Seguridad Técnica Cuadrilla 1 */}
-      {showTechQrModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="relative w-full max-w-sm rounded-2xl border border-rose-500/50 bg-slate-900/95 shadow-2xl backdrop-blur-2xl p-6 text-slate-100 text-center">
-            <button
-              type="button"
-              onClick={() => setShowTechQrModal(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
-              title="Cerrar modal"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-rose-500/20 to-amber-600/20 text-rose-400 border border-rose-500/30 mb-4 shadow-inner">
-              <ShieldAlert className="h-6 w-6" />
-            </div>
-
-            <h3 className="text-base font-bold text-white tracking-tight">
-              QR Acceso Cuadrilla 1
-            </h3>
-            <p className="text-xs text-rose-300/90 mt-1 mb-5">
-              Escaneo técnico exclusivo para Javier_C1 con geolocalización y credenciales
-            </p>
-
-            <div className="mx-auto w-[250px] h-[250px] bg-white p-2 rounded-2xl shadow-xl border border-rose-500/40 flex items-center justify-center">
-              <img
-                src="https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=https://nora-isp.vercel.app/tecnicos?tech=Javier_C1"
-                alt="QR Cuadrilla 1"
-                className="mx-auto rounded-lg"
-              />
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-slate-800 space-y-2">
-              <a
-                href="/tecnicos?tech=Javier_C1"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300 font-mono hover:underline"
-              >
-                <span>https://nora-isp.vercel.app/tecnicos?tech=Javier_C1</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Modal Dual QR WhatsApp Agentes IA (Caralita Público + Nora Técnicos) */}
+      <WhatsAppAgentQrModal
+        isOpen={showAgentQrModal}
+        onClose={() => setShowAgentQrModal(false)}
+        highlightSession={qrHighlightSession}
+      />
 
       {/* Modal de Gestión de Planes Comerciales */}
       <AdminCommercialPlansModal
