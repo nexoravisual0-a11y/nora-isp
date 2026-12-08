@@ -3,8 +3,9 @@ import "./globals.css";
 import DashboardLayout from "@/components/DashboardLayout";
 
 export const metadata: Metadata = {
-  title: "CARALE by Nora • Core Cloud ERP & Soporte FTTH",
-  description: "Sistema integral de gestión ISP con motor de IA Caralita Nivel 3 y persistencia en Sistema Central",
+  title: "CARALE Comunicaciones · Internet de Fibra Óptica",
+  description:
+    "Internet de fibra óptica de alta velocidad para hogares y comercios. Consultá cobertura, planes, pagos y atención inmediata con Caralita.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

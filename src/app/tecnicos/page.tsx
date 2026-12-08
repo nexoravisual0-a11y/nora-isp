@@ -337,7 +337,7 @@ function TecnicoPWATrincheraInner() {
       <header className="sticky top-0 z-30 bg-slate-900 border-b-2 border-cyan-500/80 px-4 py-3 flex items-center justify-between shadow-xl backdrop-blur-md">
         <div className="flex items-center gap-2.5">
           <Link
-            href="/"
+            href="/noc"
             className="h-10 w-10 flex items-center justify-center rounded-xl bg-slate-800 text-slate-300 hover:text-white border border-slate-700 active:scale-95 transition"
             title="Volver al NOC"
           >

@@ -131,11 +131,11 @@ export default function FiberShaderCanvas() {
     gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
     const positions = new Float32Array([
       -1.0, -1.0,
-       1.0, -1.0,
-      -1.0,  1.0,
-      -1.0,  1.0,
-       1.0, -1.0,
-       1.0,  1.0,
+      1.0, -1.0,
+      -1.0, 1.0,
+      -1.0, 1.0,
+      1.0, -1.0,
+      1.0, 1.0,
     ]);
     gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
 
@@ -152,6 +152,16 @@ export default function FiberShaderCanvas() {
     let targetMouseX = 0;
     let targetMouseY = 0;
 
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let prefersReducedMotion = reducedMotionQuery.matches;
+
+    const drawFrame = (timeSec: number) => {
+      if (!gl) return;
+      if (uTimeLoc) gl.uniform1f(uTimeLoc, timeSec);
+      if (uMouseLoc) gl.uniform2f(uMouseLoc, mouseX, mouseY);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    };
+
     // Manejo de tamaño responsive del canvas
     const handleResize = () => {
       if (!canvas) return;
@@ -162,13 +172,17 @@ export default function FiberShaderCanvas() {
       canvas.height = height * dpr;
       if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
       if (uResolutionLoc && gl) gl.uniform2f(uResolutionLoc, canvas.width, canvas.height);
+      if (prefersReducedMotion) {
+        drawFrame(1.4);
+      }
     };
 
     handleResize();
     window.addEventListener("resize", handleResize);
 
-    // Interacción suave con mousemove
+    // Interacción suave con mousemove (solo si no hay reduced-motion)
     const handleMouseMove = (e: MouseEvent) => {
+      if (prefersReducedMotion) return;
       const rect = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       targetMouseX = (e.clientX - rect.left) * dpr;
@@ -177,32 +191,45 @@ export default function FiberShaderCanvas() {
 
     window.addEventListener("mousemove", handleMouseMove);
 
-    // Loop de renderizado con requestAnimationFrame
-    let animationFrameId: number;
-    let startTime = performance.now();
+    // Loop de renderizado con requestAnimationFrame respetando prefers-reduced-motion
+    let animationFrameId = 0;
+    const startTime = performance.now();
 
     const render = (currentTime: number) => {
-      if (!gl) return;
+      if (!gl || prefersReducedMotion) return;
       const elapsedTime = (currentTime - startTime) * 0.001;
 
       // Interpolar mouse suavemente (damping)
       mouseX += (targetMouseX - mouseX) * 0.05;
       mouseY += (targetMouseY - mouseY) * 0.05;
 
-      if (uTimeLoc) gl.uniform1f(uTimeLoc, elapsedTime);
-      if (uMouseLoc) gl.uniform2f(uMouseLoc, mouseX, mouseY);
-
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-
+      drawFrame(elapsedTime);
       animationFrameId = requestAnimationFrame(render);
     };
 
-    animationFrameId = requestAnimationFrame(render);
+    const handleMotionPreferenceChange = (e: MediaQueryListEvent) => {
+      prefersReducedMotion = e.matches;
+      if (prefersReducedMotion) {
+        cancelAnimationFrame(animationFrameId);
+        drawFrame(1.4);
+      } else {
+        animationFrameId = requestAnimationFrame(render);
+      }
+    };
+
+    reducedMotionQuery.addEventListener?.("change", handleMotionPreferenceChange);
+
+    if (prefersReducedMotion) {
+      drawFrame(1.4);
+    } else {
+      animationFrameId = requestAnimationFrame(render);
+    }
 
     // Limpieza rigurosa al desmontar
     return () => {
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("mousemove", handleMouseMove);
+      reducedMotionQuery.removeEventListener?.("change", handleMotionPreferenceChange);
       cancelAnimationFrame(animationFrameId);
 
       if (gl) {

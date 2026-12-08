@@ -34,7 +34,7 @@ export default function GuiaOperativaPage() {
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
-              href="/"
+              href="/noc"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-700 bg-neutral-800 text-neutral-300 hover:text-white hover:border-neutral-600 text-xs font-semibold transition"
             >
               <ArrowLeft className="h-3.5 w-3.5" />

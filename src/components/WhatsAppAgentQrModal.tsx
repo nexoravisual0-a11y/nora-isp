@@ -124,11 +124,10 @@ export default function WhatsAppAgentQrModal({
       return (
         <div className="flex flex-col items-center justify-center text-center gap-3.5 py-4 px-4">
           <div
-            className={`p-3 bg-white rounded-2xl shadow-2xl border-2 ${
-              accent === "cyan"
-                ? "border-cyan-400/70 shadow-cyan-500/20"
-                : "border-emerald-400/70 shadow-emerald-500/20"
-            }`}
+            className={`p-3 bg-white rounded-2xl shadow-2xl border-2 ${accent === "cyan"
+              ? "border-cyan-400/70 shadow-cyan-500/20"
+              : "border-emerald-400/70 shadow-emerald-500/20"
+              }`}
           >
             <img
               src={session.qrDataUrl}
@@ -203,11 +202,10 @@ export default function WhatsAppAgentQrModal({
         <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Tarjeta 1: Caralita · Atención al Público */}
           <section
-            className={`rounded-2xl border bg-slate-900/80 p-5 flex flex-col justify-between gap-4 transition-all ${
-              highlightSession === "public"
-                ? "border-cyan-400/70 ring-1 ring-cyan-400/40 shadow-lg shadow-cyan-500/10"
-                : "border-slate-800 hover:border-cyan-500/40"
-            }`}
+            className={`rounded-2xl border bg-slate-900/80 p-5 flex flex-col justify-between gap-4 transition-all ${highlightSession === "public"
+              ? "border-cyan-400/70 ring-1 ring-cyan-400/40 shadow-lg shadow-cyan-500/10"
+              : "border-slate-800 hover:border-cyan-500/40"
+              }`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -247,11 +245,10 @@ export default function WhatsAppAgentQrModal({
 
           {/* Tarjeta 2: Nora · Soporte y Cuadrillas */}
           <section
-            className={`rounded-2xl border bg-slate-900/80 p-5 flex flex-col justify-between gap-4 transition-all ${
-              highlightSession === "tech"
-                ? "border-emerald-400/70 ring-1 ring-emerald-400/40 shadow-lg shadow-emerald-500/10"
-                : "border-slate-800 hover:border-emerald-500/40"
-            }`}
+            className={`rounded-2xl border bg-slate-900/80 p-5 flex flex-col justify-between gap-4 transition-all ${highlightSession === "tech"
+              ? "border-emerald-400/70 ring-1 ring-emerald-400/40 shadow-lg shadow-emerald-500/10"
+              : "border-slate-800 hover:border-emerald-500/40"
+              }`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">

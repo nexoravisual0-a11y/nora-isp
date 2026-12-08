@@ -40,7 +40,7 @@ interface SidebarLink {
 }
 
 const NAVIGATION_LINKS: SidebarLink[] = [
-  { name: "Dashboard NOC", href: "/", icon: LayoutDashboard },
+  { name: "Dashboard NOC", href: "/noc", icon: LayoutDashboard },
   { name: "Clientes CRM", href: "/clientes", icon: Users },
   { name: "Red FTTH (OLT/NAP)", href: "/nodos", icon: Network, badge: "Alerta" },
   { name: "Tickets de Soporte", href: "/tickets", icon: LifeBuoy, badge: "Activo" },
@@ -78,8 +78,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
   }, [isMobileMenuOpen]);
 
-  // Consultar hilos de WhatsApp periódicamente para alertar al operador
+  const isStandalonePublicOrFieldRoute =
+    pathname === "/" || pathname === "/portal" || pathname === "/tecnicos";
+
+  // Consultar hilos de WhatsApp periódicamente para alertar al operador (solo en vistas NOC)
   useEffect(() => {
+    if (isStandalonePublicOrFieldRoute) return;
     async function checkHandoffThreads() {
       try {
         const res = await fetch("/api/whatsapp/threads?status=requires_human");
@@ -87,14 +91,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         if (data.success && Array.isArray(data.threads)) {
           setUnreadHandoffCount(data.threads.length);
         }
-      } catch (e) {
+      } catch {
         // Silencioso
       }
     }
     checkHandoffThreads();
     const interval = setInterval(checkHandoffThreads, 20000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isStandalonePublicOrFieldRoute]);
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && searchTerm.trim()) {
@@ -107,8 +111,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   };
 
-  // Si estamos en el portal público o en la PWA de técnicos, renderizamos sin ningún contenedor limitante
-  if (pathname === "/portal" || pathname === "/tecnicos") {
+  // Si estamos en la web corporativa (/), el portal público o la PWA de técnicos, renderizamos sin el shell del NOC
+  if (isStandalonePublicOrFieldRoute) {
     return <>{children}</>;
   }
 
