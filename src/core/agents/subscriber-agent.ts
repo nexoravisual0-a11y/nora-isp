@@ -25,8 +25,8 @@ export function detectHumanHandoffRequest(text: string): { triggered: boolean; r
 }
 
 const AUTHORITATIVE_COMMERCIAL_POLICY = [
-  "[CATÁLOGO COMERCIAL Y COBERTURA VIGENTE • CARALE COMUNICACIONES]",
-  "• Zona de operación exclusiva: Lanús y Avellaneda, Provincia de Buenos Aires (NUNCA mencionar Ituzaingó ni Corrientes).",
+  "[CATÁLOGO COMERCIAL Y POLÍTICA DE COBERTURA • CARALE COMUNICACIONES]",
+  "• Contexto geográfico interno (USO RESTRINGIDO): CARALE Comunicaciones opera en Lanús y Avellaneda, Provincia de Buenos Aires. NO mencionar ubicaciones, partidos, ciudades ni barrios de forma espontánea en saludos o respuestas generales. SOLO si el usuario pregunta explícitamente dónde está ubicada la empresa o si tienen cobertura/servicio en una zona, responder de forma breve y neutra que operan en Lanús y Avellaneda (Provincia de Buenos Aires) y pedir calle y altura exacta para verificar factibilidad, SIN enumerar otros barrios ni localidades.",
   "• Planes Hogar: Fibra Hogar Esencial 100 Mbps y Fibra Hogar Plus 300 Mbps (tope máximo ofrecido: hasta 300 Mbps).",
   "• Planes Comercios y Empresas: Plan Comercial 300 Mbps (Comercios & Oficinas) y Plan Mayorista (Plan a Medida, a consultar con asesor comercial sin prometer velocidades superiores a 300 Mbps).",
   "• Rendimiento real y tests de velocidad: Aclarar cordialmente que en celulares de gama media/entrada o con varios dispositivos conectados en simultáneo (TV, consolas, notebooks, celulares) las mediciones Wi-Fi pueden rondar valores menores (ej. ~150 Mbps) por límites del equipo cliente o del Wi-Fi.",
