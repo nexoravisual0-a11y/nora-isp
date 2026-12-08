@@ -1,0 +1,129 @@
+"use client";
+
+import React, { useState } from "react";
+import { useRouter } from "next/navigation";
+import { ShieldCheck, KeyRound, Lock, Loader2, AlertCircle, ArrowRight } from "lucide-react";
+import { CaraleLogo } from "@/components/ui/CaraleLogo";
+
+export default function NocAccessGate() {
+  const router = useRouter();
+  const [token, setToken] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token.trim() || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/noc/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: token.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setError(data?.error || "Llave de acceso incorrecta.");
+        return;
+      }
+      setToken("");
+      router.refresh();
+    } catch {
+      setError("No pudimos validar la llave en este momento. Reintentá nuevamente.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen w-full bg-[#040a17] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
+      {/* Glow ambiental azul profundo NOC */}
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-36 left-1/2 -translate-x-1/2 h-[420px] w-[520px] rounded-full bg-sky-500/12 blur-[120px]" />
+        <div className="absolute bottom-0 right-1/4 h-[300px] w-[360px] rounded-full bg-blue-600/10 blur-[110px]" />
+      </div>
+
+      <div className="relative z-10 w-full max-w-md rounded-3xl border border-sky-500/25 bg-[#071226]/95 p-7 sm:p-8 shadow-2xl shadow-black/70 backdrop-blur-xl">
+        <div className="flex items-center justify-between gap-3 pb-6 border-b border-slate-800/90">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-2xl bg-sky-500/10 border border-sky-400/30 flex items-center justify-center">
+              <CaraleLogo className="h-7 w-7 text-white" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold tracking-wide text-white">CARALE NOC COMMAND</h1>
+              <p className="text-[11px] font-medium text-sky-300/90">Consola Operativa ISPCube · Acceso Restringido</p>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-400/30 text-amber-300 text-[10px] font-bold uppercase">
+            <Lock className="h-3 w-3" />
+            Protegido
+          </span>
+        </div>
+
+        <div className="mt-6 space-y-2">
+          <h2 className="text-lg font-bold text-white flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-cyan-400" />
+            <span>Validación de Personal Autorizado</span>
+          </h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Ingresá la llave interna operativa (<code className="text-cyan-300 font-mono">TENANT_TOKEN</code>) para
+            desbloquear el tablero NOC, la Mesa de Entrada y la sincronización con ISPCube.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="noc-token" className="block text-xs font-semibold text-slate-300">
+              Llave de Acceso Operativo
+            </label>
+            <div className="relative">
+              <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                id="noc-token"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="Ingresá tu llave interna del NOC..."
+                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-700/90 bg-[#040a17] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition"
+              />
+            </div>
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-rose-500/35 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200 flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={!token.trim() || isSubmitting}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 transition"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Verificando credencial...</span>
+              </>
+            ) : (
+              <>
+                <span>Ingresar al Tablero NOC</span>
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </form>
+
+        <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+          <span>Sesión cifrada HttpOnly (12 h)</span>
+          <span className="font-mono text-slate-400">CARALE · Nora ISP</span>
+        </div>
+      </div>
+    </div>
+  );
+}

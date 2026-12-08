@@ -20,7 +20,6 @@ import {
   FileCheck2,
   QrCode,
   PhoneCall,
-  Lock,
   Search,
   Headphones,
 } from "lucide-react";
@@ -405,15 +404,6 @@ export default function CorporateCaralePortal() {
               <Sparkles className="h-4 w-4" />
               <span>Hablar con Caralita</span>
             </button>
-
-            <Link
-              href="/noc"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-800/90 bg-slate-900/60 hover:bg-slate-800/80 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition"
-              title="Acceso interno para personal de CARALE"
-            >
-              <Lock className="h-3 w-3" />
-              <span>Acceso Personal</span>
-            </Link>
           </div>
         </div>
       </header>
@@ -946,7 +936,7 @@ export default function CorporateCaralePortal() {
         </div>
       </section>
 
-      {/* 7. Footer Corporativo con Enlace Discreto "Acceso Personal" */}
+      {/* 7. Footer Corporativo */}
       <footer className="relative z-10 border-t border-slate-800/80 bg-[#030712] py-10 pb-24 sm:pb-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-3">
@@ -974,13 +964,6 @@ export default function CorporateCaralePortal() {
             <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="hover:text-emerald-300 transition">
               WhatsApp
             </a>
-            <Link
-              href="/noc"
-              className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-200 transition border-l border-slate-800 pl-4"
-            >
-              <Lock className="h-3 w-3" />
-              <span>Acceso Personal</span>
-            </Link>
           </div>
 
           <div className="text-center md:text-right">

@@ -79,7 +79,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [isMobileMenuOpen]);
 
   const isStandalonePublicOrFieldRoute =
-    pathname === "/" || pathname === "/portal" || pathname === "/tecnicos";
+    pathname === "/" ||
+    pathname === "/portal" ||
+    pathname === "/tecnicos" ||
+    pathname === "/noc" ||
+    pathname.startsWith("/noc/");
 
   // Consultar hilos de WhatsApp periódicamente para alertar al operador (solo en vistas NOC)
   useEffect(() => {
