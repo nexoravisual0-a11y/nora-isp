@@ -24,7 +24,7 @@ import {
   Headphones,
 } from "lucide-react";
 import FiberShaderCanvas from "@/components/FiberShaderCanvas";
-import { CaraleBrand, CaraleLogo } from "@/components/ui/CaraleLogo";
+import { CaraleLogo } from "@/components/ui/CaraleLogo";
 import NexoraBadge from "@/components/ui/NexoraBadge";
 import { cleanMessageText } from "@/lib/utils";
 
@@ -181,7 +181,7 @@ export default function CorporateCaralePortal() {
     {
       role: "assistant",
       content:
-        "¡Hola! Soy Caralita, la asistente de CARALE Comunicaciones. Te puedo ayudar a consultar cobertura en tu barrio, elegir un plan para tu hogar o comercio, revisar pagos o iniciar un reclamo. ¿En qué te ayudo hoy?",
+        "¡Hola! Soy Caralita, tu asesora de CARALE Comunicaciones. Te puedo ayudar a verificar cobertura en tu dirección, elegir el plan ideal para tu hogar, comercio o empresa, consultar tus pagos o iniciar un reclamo. Contame, ¿en qué te puedo ayudar hoy?",
     },
   ]);
   const [inputMessage, setInputMessage] = useState("");
@@ -359,14 +359,24 @@ export default function CorporateCaralePortal() {
         <div className="absolute top-1/2 -right-32 h-[420px] w-[420px] rounded-full bg-blue-600/12 blur-[130px]" />
       </div>
 
-      {/* 1. Header Editorial Limpio */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#040915]/85 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
-          <Link href="/" aria-label="CARALE Comunicaciones Inicio">
-            <CaraleBrand />
+      {/* 1. Header Editorial Limpio con Marquesina CARALE Reforzada */}
+      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#040915]/90 backdrop-blur-xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-4">
+          <Link href="/" aria-label="CARALE Comunicaciones Inicio" className="flex items-center gap-3.5 group shrink-0">
+            <div className="relative flex items-center justify-center p-2 rounded-xl bg-slate-900/85 border border-cyan-400/35 group-hover:border-cyan-300/70 shadow-md shadow-cyan-950/50 transition-all duration-300">
+              <CaraleLogo className="h-9 w-9 sm:h-10 sm:w-10 text-white drop-shadow-[0_0_10px_rgba(56,189,248,0.35)]" />
+            </div>
+            <div className="flex flex-col leading-none">
+              <span className="font-black tracking-[0.14em] text-white text-2xl sm:text-[26px] leading-none group-hover:text-cyan-200 transition-colors drop-shadow-[0_0_12px_rgba(56,189,248,0.22)]">
+                CARALE
+              </span>
+              <span className="text-[10px] sm:text-[11px] tracking-[0.24em] text-cyan-300 font-bold uppercase mt-1 leading-none">
+                COMUNICACIONES · FIBRA ÓPTICA
+              </span>
+            </div>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-300">
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-semibold text-slate-300">
             <button onClick={() => scrollToSection("planes")} className="hover:text-white transition">
               Planes
             </button>
@@ -398,16 +408,16 @@ export default function CorporateCaralePortal() {
       </header>
 
       {/* 2. Hero Editorial de Alto Contraste con Logo CARALE y Caralita */}
-      <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-16 lg:pt-16 lg:pb-24">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+      <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-10 lg:pt-8 lg:pb-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
           {/* Columna Editorial Izquierda */}
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-7 space-y-4 sm:space-y-5">
             <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-400/25 text-cyan-300 text-xs font-semibold">
               <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse motion-reduce:animate-none" />
               <span>Fibra óptica local · Atención cercana todos los días</span>
             </div>
 
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.06]">
+            <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-black tracking-tight text-white leading-[1.06]">
               Internet de fibra óptica pensado para tu{" "}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-300 to-blue-400">
                 hogar, tu comercio y tu empresa.
@@ -420,11 +430,11 @@ export default function CorporateCaralePortal() {
               segundos junto a Caralita o por WhatsApp.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3.5 pt-2">
+            <div className="flex flex-wrap items-center gap-3.5 pt-1">
               <button
                 type="button"
                 onClick={() => scrollToSection("planes")}
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white text-slate-950 hover:bg-cyan-50 text-sm font-extrabold shadow-xl shadow-white/10 transition"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-white text-slate-950 hover:bg-cyan-50 text-sm font-extrabold shadow-xl shadow-white/10 transition"
               >
                 <span>Ver Planes de Internet</span>
                 <ArrowRight className="h-4 w-4" />
@@ -433,7 +443,7 @@ export default function CorporateCaralePortal() {
               <button
                 type="button"
                 onClick={() => scrollToSection("cobertura")}
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl border border-slate-700 bg-slate-900/75 hover:border-cyan-400/60 hover:bg-slate-900 text-white text-sm font-bold backdrop-blur transition"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl border border-slate-700 bg-slate-900/75 hover:border-cyan-400/60 hover:bg-slate-900 text-white text-sm font-bold backdrop-blur transition"
               >
                 <MapPin className="h-4 w-4 text-cyan-400" />
                 <span>Consultar Cobertura</span>
@@ -441,13 +451,13 @@ export default function CorporateCaralePortal() {
             </div>
 
             {/* 3 Pilares Simples de Confianza */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-slate-800/80">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-800/80">
               <div className="flex items-start gap-3">
                 <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 shrink-0">
                   <Wifi className="h-4 w-4" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-white">Conexión estable</p>
+                  <p className="text-sm font-extrabold text-white tracking-tight">Conexión estable</p>
                   <p className="text-xs text-slate-400 mt-0.5">Ideal para streaming, clases y trabajo remoto.</p>
                 </div>
               </div>
@@ -456,7 +466,7 @@ export default function CorporateCaralePortal() {
                   <Headphones className="h-4 w-4" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-white">Atención local real</p>
+                  <p className="text-sm font-extrabold text-white tracking-tight">Atención local real</p>
                   <p className="text-xs text-slate-400 mt-0.5">Asistencia inmediata y guardia técnica en tu ciudad.</p>
                 </div>
               </div>
@@ -465,7 +475,7 @@ export default function CorporateCaralePortal() {
                   <ShieldCheck className="h-4 w-4" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-white">Sin vueltas</p>
+                  <p className="text-sm font-extrabold text-white tracking-tight">Sin vueltas</p>
                   <p className="text-xs text-slate-400 mt-0.5">Pagos simples, avisos claros y reclamos con número.</p>
                 </div>
               </div>
@@ -474,14 +484,14 @@ export default function CorporateCaralePortal() {
 
           {/* Columna Derecha: Tarjeta Protagonista de Caralita */}
           <div className="lg:col-span-5">
-            <div className="relative rounded-3xl border border-cyan-500/25 bg-slate-900/80 backdrop-blur-2xl p-6 sm:p-7 shadow-2xl shadow-cyan-950/50 overflow-hidden">
+            <div className="relative rounded-3xl border border-cyan-500/30 bg-slate-900/85 backdrop-blur-2xl p-5 sm:p-6 shadow-2xl shadow-cyan-950/50 overflow-hidden">
               <div className="absolute -top-20 -right-20 h-44 w-44 rounded-full bg-cyan-500/15 blur-3xl pointer-events-none" />
 
               <div className="flex items-center gap-4">
                 <div className="relative shrink-0">
                   <img
                     src="/caralita-avatar.jpg"
-                    alt="Caralita, asistente virtual de CARALE Comunicaciones"
+                    alt="Caralita, asesora virtual de CARALE Comunicaciones"
                     className="h-20 w-20 rounded-2xl object-cover object-top ring-2 ring-cyan-400/70 shadow-lg shadow-cyan-500/25"
                   />
                   <span className="absolute -bottom-1 -right-1 flex h-4 w-4">
@@ -492,80 +502,80 @@ export default function CorporateCaralePortal() {
 
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-lg font-extrabold text-white">Caralita</h2>
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">Caralita</h2>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                       En línea
                     </span>
                   </div>
-                  <p className="text-xs text-cyan-300 font-medium mt-0.5">
-                    Guía y Asistente de CARALE Comunicaciones
+                  <p className="text-xs text-cyan-300 font-semibold mt-0.5">
+                    Asesora Comercial y Soporte · CARALE Comunicaciones
                   </p>
-                  <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                    Te respondo al instante sobre planes, cobertura, facturas o estado de tu conexión.
+                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                    Consultá al instante por planes, cobertura, pagos o el estado de tu servicio. Contame qué necesitás y te acompaño paso a paso.
                   </p>
                 </div>
               </div>
 
               {/* Accesos Rápidos de Caralita */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
                 <button
                   type="button"
                   onClick={() =>
-                    openChatWithPrompt("Hola Caralita, quiero consultar cobertura de internet en mi domicilio.", true)
+                    openChatWithPrompt("Hola Caralita, quiero consultar cobertura de internet en mi dirección.", true)
                   }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/70 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
+                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold text-white group-hover:text-cyan-300">
-                    <MapPin className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
+                    <MapPin className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
                     Consultar cobertura
                   </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Verificá si llegamos a tu cuadra</span>
+                  <span className="block text-[11px] text-slate-400 mt-1">Consultá si llegamos a tu dirección</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() =>
-                    openChatWithPrompt("Hola Caralita, quiero ver los planes de internet disponibles.", true)
+                    openChatWithPrompt("Hola Caralita, contame qué planes de internet tienen disponibles.", true)
                   }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/70 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
+                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold text-white group-hover:text-cyan-300">
-                    <Wifi className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
+                    <Wifi className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
                     Ver planes
                   </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Opciones para hogar y comercios</span>
+                  <span className="block text-[11px] text-slate-400 mt-1">Opciones para hogar, comercio y empresa</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() =>
-                    openChatWithPrompt("Hola Caralita, necesito ayuda con pagos o facturación.", true)
+                    openChatWithPrompt("Hola Caralita, quiero consultar medios de pago o enviar mi comprobante.", true)
                   }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/70 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
+                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold text-white group-hover:text-cyan-300">
-                    <CreditCard className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
+                    <CreditCard className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
                     Pagos y facturación
                   </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Medios de pago y comprobantes</span>
+                  <span className="block text-[11px] text-slate-400 mt-1">Medios de pago y envío de comprobantes</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() =>
-                    openChatWithPrompt("Hola Caralita, necesito iniciar un reclamo por mi conexión de internet.", true)
+                    openChatWithPrompt("Hola Caralita, necesito iniciar un reclamo por mi servicio de internet.", true)
                   }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/70 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
+                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold text-white group-hover:text-cyan-300">
-                    <ShieldCheck className="h-3.5 w-3.5 text-cyan-400" />
+                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
+                    <ShieldCheck className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
                     Iniciar reclamo
                   </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Revisión rápida con tu DNI</span>
+                  <span className="block text-[11px] text-slate-400 mt-1">Revisamos tu línea rápido con tu DNI</span>
                 </button>
               </div>
 
-              <div className="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-between gap-3">
+              <div className="mt-4 pt-4 border-t border-slate-800/80 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => setIsChatOpen(true)}
@@ -591,16 +601,16 @@ export default function CorporateCaralePortal() {
       </section>
 
       {/* 3. Bloque de Planes Comerciales (Hogar y Comercios) */}
-      <section id="planes" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-800/60">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+      <section id="planes" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-11 sm:py-12 border-t border-slate-800/60">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
           <div>
-            <span className="text-xs font-bold uppercase tracking-[0.2em] text-cyan-400">
+            <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-cyan-300">
               Planes de Internet
             </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight mt-2">
+            <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-black text-white tracking-tight leading-[1.1] mt-2">
               Elegí la velocidad ideal para tu día a día
             </h2>
-            <p className="text-sm sm:text-base text-slate-400 mt-2 max-w-2xl">
+            <p className="text-sm sm:text-base text-slate-300 mt-2 max-w-2xl">
               Fibra óptica pensada para hogares, comercios y empresas locales, con soporte cercano y sin letra chica.
             </p>
           </div>
@@ -665,8 +675,8 @@ export default function CorporateCaralePortal() {
                   <div className="text-3xl sm:text-4xl font-black text-white tracking-tight">
                     {plan.speedLabel}
                   </div>
-                  <h3 className="text-lg font-bold text-slate-100 mt-1">{plan.title}</h3>
-                  <p className="text-sm text-slate-400 mt-3 leading-relaxed">{plan.description}</p>
+                  <h3 className="text-xl font-extrabold text-cyan-50 tracking-tight mt-1.5">{plan.title}</h3>
+                  <p className="text-sm text-slate-300 mt-3 leading-relaxed">{plan.description}</p>
 
                   <ul className="mt-6 space-y-2.5">
                     {plan.features.map((feat) => (
@@ -697,16 +707,16 @@ export default function CorporateCaralePortal() {
       </section>
 
       {/* 4. Zonas de Cobertura */}
-      <section id="cobertura" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-800/60">
+      <section id="cobertura" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-11 sm:py-12 border-t border-slate-800/60">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-5 space-y-4">
-            <span className="text-xs font-bold uppercase tracking-[0.2em] text-cyan-400">
+            <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-cyan-300">
               Zonas de Cobertura
             </span>
-            <h2 className="text-3xl font-black text-white tracking-tight">
+            <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-[1.1]">
               Verificá si nuestra fibra llega a tu dirección
             </h2>
-            <p className="text-sm text-slate-400 leading-relaxed">
+            <p className="text-sm text-slate-300 leading-relaxed">
               Seguimos ampliando nuestro tendido en distintos barrios. Ingresá tu barrio o calle y Caralita te confirma
               la disponibilidad para coordinar tu instalación.
             </p>
@@ -736,15 +746,15 @@ export default function CorporateCaralePortal() {
             {COVERAGE_ZONES.map((zone) => (
               <div
                 key={zone.name}
-                className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 flex flex-col justify-between gap-2 hover:border-cyan-500/40 transition"
+                className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col justify-between gap-2 hover:border-cyan-500/40 transition"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-white">{zone.name}</h3>
+                  <h3 className="text-base font-extrabold text-white tracking-tight">{zone.name}</h3>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                     {zone.status}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">{zone.detail}</p>
+                <p className="text-xs text-slate-300">{zone.detail}</p>
               </div>
             ))}
           </div>
@@ -752,36 +762,36 @@ export default function CorporateCaralePortal() {
       </section>
 
       {/* 5. Pagos y Autogestión + Avisos de Servicio */}
-      <section id="pagos" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-800/60">
+      <section id="pagos" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-11 sm:py-12 border-t border-slate-800/60">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Medios de Pago y Autogestión */}
           <div className="lg:col-span-7 space-y-5">
             <div>
-              <span className="text-xs font-bold uppercase tracking-[0.2em] text-cyan-400">
+              <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-cyan-300">
                 Pagos y Autogestión
               </span>
-              <h2 className="text-3xl font-black text-white tracking-tight mt-2">
+              <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-[1.1] mt-2">
                 Gestioná tu cuenta sin hacer filas
               </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-2.5">
                 <div className="h-10 w-10 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 flex items-center justify-center">
                   <CreditCard className="h-5 w-5" />
                 </div>
-                <h3 className="text-sm font-bold text-white">Medios de pago simples</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className="text-base font-extrabold text-white tracking-tight">Medios de pago simples</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
                   Aboná tu factura por transferencia bancaria, billeteras virtuales o tarjeta desde tu celular.
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-2.5">
                 <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 flex items-center justify-center">
                   <FileCheck2 className="h-5 w-5" />
                 </div>
-                <h3 className="text-sm font-bold text-white">Enviá tu comprobante</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <h3 className="text-base font-extrabold text-white tracking-tight">Enviá tu comprobante</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
                   Adjuntá la foto o PDF del pago en el chat con Caralita o por WhatsApp para imputación rápida.
                 </p>
                 <button
@@ -794,15 +804,17 @@ export default function CorporateCaralePortal() {
                 </button>
               </div>
 
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5 space-y-2.5 sm:col-span-2">
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-2.5 sm:col-span-2">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-start gap-3">
                     <div className="h-10 w-10 rounded-xl bg-blue-500/10 border border-blue-500/25 text-blue-300 flex items-center justify-center shrink-0">
                       <Clock className="h-5 w-5" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-white">¿Necesitás consultar tu estado o pedir reconexión?</h3>
-                      <p className="text-xs text-slate-400 mt-1">
+                      <h3 className="text-base font-extrabold text-white tracking-tight">
+                        ¿Necesitás consultar tu estado o pedir reconexión?
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1">
                         Con solo indicar tu DNI o teléfono, Caralita revisa tu cuenta y te orienta al instante.
                       </p>
                     </div>
@@ -824,11 +836,11 @@ export default function CorporateCaralePortal() {
           {/* Avisos de Servicio */}
           <div id="avisos" className="lg:col-span-5 space-y-4">
             <div>
-              <span className="text-xs font-bold uppercase tracking-[0.2em] text-cyan-400">
+              <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-cyan-300">
                 Avisos de Servicio
               </span>
-              <h2 className="text-2xl font-black text-white tracking-tight mt-2 flex items-center gap-2">
-                <Bell className="h-5 w-5 text-cyan-400" />
+              <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight mt-2 flex items-center gap-2.5">
+                <Bell className="h-6 w-6 text-cyan-400" />
                 <span>Novedades para clientes</span>
               </h2>
             </div>
@@ -837,10 +849,10 @@ export default function CorporateCaralePortal() {
               {SERVICE_NOTICES.map((notice) => (
                 <div
                   key={notice.title}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 space-y-1.5"
+                  className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-white">{notice.title}</h3>
+                    <h3 className="text-[15px] font-extrabold text-white tracking-tight">{notice.title}</h3>
                     <span
                       className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
                         notice.tone === "emerald"
@@ -853,7 +865,7 @@ export default function CorporateCaralePortal() {
                       {notice.badge}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">{notice.text}</p>
+                  <p className="text-xs text-slate-300 leading-relaxed">{notice.text}</p>
                 </div>
               ))}
             </div>
@@ -862,7 +874,7 @@ export default function CorporateCaralePortal() {
       </section>
 
       {/* 6. Tarjeta Visible de WhatsApp + QR para Reclamos y Consultas */}
-      <section id="whatsapp" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-800/60">
+      <section id="whatsapp" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-11 sm:py-12 border-t border-slate-800/60">
         <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-slate-900/95 via-[#071824] to-slate-950 p-6 sm:p-10 shadow-2xl">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-8 space-y-4">
@@ -979,8 +991,8 @@ export default function CorporateCaralePortal() {
               <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
             </div>
             <div className="text-left">
-              <span className="block text-xs font-extrabold text-white">Consultá con Caralita</span>
-              <span className="block text-[10px] text-cyan-300">Planes · Cobertura · Soporte</span>
+              <span className="block text-xs font-extrabold text-white">Hablá con Caralita</span>
+              <span className="block text-[10px] text-cyan-300">Consultá planes, cobertura o soporte</span>
             </div>
           </button>
         ) : (
@@ -998,7 +1010,7 @@ export default function CorporateCaralePortal() {
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-extrabold text-white truncate">Caralita · CARALE</h3>
-                  <p className="text-[11px] text-emerald-300 truncate">En línea para ayudarte</p>
+                  <p className="text-[11px] text-emerald-300 truncate">En línea · Contame qué necesitás</p>
                 </div>
               </div>
 
@@ -1027,10 +1039,10 @@ export default function CorporateCaralePortal() {
             {/* Chips de Acceso Rápido */}
             <div className="px-3.5 py-2 border-b border-slate-800/80 bg-slate-950/90 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
               {[
-                { label: "Cobertura", prompt: "Quiero consultar cobertura en mi barrio." },
-                { label: "Planes", prompt: "¿Qué planes de internet tienen disponibles?" },
-                { label: "Pagos", prompt: "Necesito información sobre medios de pago o enviar un comprobante." },
-                { label: "Iniciar reclamo", prompt: "Necesito iniciar un reclamo porque tengo un problema con mi internet." },
+                { label: "Consultar cobertura", prompt: "Hola Caralita, quiero consultar cobertura en mi dirección." },
+                { label: "Ver planes", prompt: "Hola Caralita, contame qué planes de internet tienen disponibles." },
+                { label: "Pagos y comprobantes", prompt: "Hola Caralita, quiero consultar medios de pago o enviar mi comprobante." },
+                { label: "Necesito soporte", prompt: "Hola Caralita, necesito iniciar un reclamo por mi servicio de internet." },
               ].map((chip) => (
                 <button
                   key={chip.label}
@@ -1143,7 +1155,7 @@ export default function CorporateCaralePortal() {
                 type="text"
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
-                placeholder="Escribí tu consulta o DNI..."
+                placeholder="Contame qué necesitás o escribí tu DNI..."
                 className="flex-1 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
               />
               <button
