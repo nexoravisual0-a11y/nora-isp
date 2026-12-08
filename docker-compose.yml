@@ -9,7 +9,20 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=production
+      - DATABASE_URL=${DATABASE_URL}
+      - CUBE_ADAPTER_MODE=${CUBE_ADAPTER_MODE:-neon}
+      - DEMO_MODE=${DEMO_MODE:-false}
+      - ISPCUBE_API_URL=${ISPCUBE_API_URL}
+      - ISPCUBE_API_TOKEN=${ISPCUBE_API_TOKEN}
+      - USE_EXTERNAL_API=${USE_EXTERNAL_API:-true}
       - GROQ_API_KEY=${GROQ_API_KEY}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://localhost:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen2.5:latest}
+      - WHATSAPP_TRANSPORT=${WHATSAPP_TRANSPORT:-edge-bridge-qr}
+      - EDGE_BRIDGE_WA_URL=${EDGE_BRIDGE_WA_URL:-http://host.docker.internal:3030}
+      - EDGE_BRIDGE_SECRET=${EDGE_BRIDGE_SECRET}
+      - TENANT_TOKEN=${TENANT_TOKEN:-carale-dev-token}
+      - BRIDGE_KILL_SWITCH=${BRIDGE_KILL_SWITCH:-false}
       - WHATSAPP_VERIFY_TOKEN=${WHATSAPP_VERIFY_TOKEN}
       - CHATWOOT_API_TOKEN=${CHATWOOT_API_TOKEN}
     env_file:
