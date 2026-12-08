@@ -129,12 +129,12 @@ const DEFAULT_BUSINESS_PLANS: CommercialPlanCard[] = [
 ];
 
 const COVERAGE_ZONES = [
-  { name: "Zona Centro", status: "Cobertura activa", detail: "Instalación rápida en domicilios y comercios" },
-  { name: "Barrio Norte", status: "Cobertura activa", detail: "Fibra óptica disponible para planes Hogar" },
-  { name: "Barrio Sur", status: "Cobertura activa", detail: "Servicio activo con soporte local inmediato" },
-  { name: "Corredor Comercial", status: "Cobertura activa", detail: "Conectividad prioritaria para locales y oficinas" },
-  { name: "Parque Industrial", status: "Cobertura activa", detail: "Soluciones a medida para industrias y empresas" },
-  { name: "Zonas en Expansión", status: "Consultar calle", detail: "Verificá disponibilidad exacta con Caralita" },
+  { name: "Lanús Centro y Oeste", status: "Cobertura activa", detail: "Instalación rápida para hogares y comercios en Lanús" },
+  { name: "Lanús Este y Escalada", status: "Cobertura activa", detail: "Fibra óptica de 100 y 300 Mbps con soporte local" },
+  { name: "Valentín Alsina y Gerli", status: "Cobertura activa", detail: "Servicio estable con atención cercana todos los días" },
+  { name: "Avellaneda Centro y Piñeyro", status: "Cobertura activa", detail: "Conectividad confiable para domicilios, locales y oficinas" },
+  { name: "Sarandí y Wilde", status: "Cobertura activa", detail: "Planes Hogar, Comercial 300 Mbps y soluciones a medida" },
+  { name: "Expansión Lanús / Avellaneda", status: "Consultar calle", detail: "Consultá disponibilidad exacta con Caralita" },
 ];
 
 const SERVICE_NOTICES = [
@@ -181,7 +181,7 @@ export default function CorporateCaralePortal() {
     {
       role: "assistant",
       content:
-        "¡Hola! Soy Caralita, tu asesora de CARALE Comunicaciones. Te puedo ayudar a verificar cobertura en tu dirección, elegir el plan ideal para tu hogar, comercio o empresa, consultar tus pagos o iniciar un reclamo. Contame, ¿en qué te puedo ayudar hoy?",
+        "¡Hola! Soy Caralita, tu asesora de CARALE Comunicaciones en Lanús y Avellaneda. Te puedo ayudar a verificar cobertura en tu dirección, elegir un plan de hasta 300 Mbps para tu hogar, comercio o empresa, consultar tus pagos o iniciar un reclamo. Contame, ¿en qué te puedo ayudar hoy?",
     },
   ]);
   const [inputMessage, setInputMessage] = useState("");
@@ -414,7 +414,7 @@ export default function CorporateCaralePortal() {
           <div className="lg:col-span-7 space-y-4 sm:space-y-5">
             <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-400/25 text-cyan-300 text-xs font-semibold">
               <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse motion-reduce:animate-none" />
-              <span>Fibra óptica local · Atención cercana todos los días</span>
+              <span>Fibra óptica en Lanús y Avellaneda · Atención todos los días</span>
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-black tracking-tight text-white leading-[1.06]">
@@ -717,8 +717,9 @@ export default function CorporateCaralePortal() {
               Verificá si nuestra fibra llega a tu dirección
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Seguimos ampliando nuestro tendido en distintos barrios. Ingresá tu barrio o calle y Caralita te confirma
-              la disponibilidad para coordinar tu instalación.
+              Operamos en <strong className="text-white">Lanús y Avellaneda, Provincia de Buenos Aires</strong>, y
+              seguimos ampliando nuestro tendido. Ingresá tu barrio o calle y Caralita te confirma la disponibilidad
+              para coordinar tu instalación.
             </p>
 
             <form onSubmit={handleCoverageSubmit} className="pt-2 space-y-3">
@@ -728,7 +729,7 @@ export default function CorporateCaralePortal() {
                   type="text"
                   value={coverageQuery}
                   onChange={(e) => setCoverageQuery(e.target.value)}
-                  placeholder="Ej: Barrio Norte, Av. San Martín 800..."
+                  placeholder="Ej: Lanús Oeste, Av. Hipólito Yrigoyen 4500 o Avellaneda Centro..."
                   className="w-full pl-11 pr-4 py-3.5 rounded-2xl border border-slate-700 bg-slate-900/90 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 transition"
                 />
               </div>
@@ -947,7 +948,7 @@ export default function CorporateCaralePortal() {
                 CARALE COMUNICACIONES
               </span>
               <span className="block text-[11px] text-slate-400">
-                Internet de fibra óptica para hogares, comercios y empresas
+                Fibra óptica para hogares, comercios y empresas · Lanús y Avellaneda, Buenos Aires
               </span>
             </div>
           </div>

@@ -24,14 +24,17 @@ export function detectHumanHandoffRequest(text: string): { triggered: boolean; r
   };
 }
 
-async function loadCommercialPlansContext(): Promise<string | null> {
+const AUTHORITATIVE_COMMERCIAL_POLICY = [
+  "[CATÁLOGO COMERCIAL Y COBERTURA VIGENTE • CARALE COMUNICACIONES]",
+  "• Zona de operación exclusiva: Lanús y Avellaneda, Provincia de Buenos Aires (NUNCA mencionar Ituzaingó ni Corrientes).",
+  "• Planes Hogar: Fibra Hogar Esencial 100 Mbps y Fibra Hogar Plus 300 Mbps (tope máximo ofrecido: hasta 300 Mbps).",
+  "• Planes Comercios y Empresas: Plan Comercial 300 Mbps (Comercios & Oficinas) y Plan Mayorista (Plan a Medida, a consultar con asesor comercial sin prometer velocidades superiores a 300 Mbps).",
+  "• Rendimiento real y tests de velocidad: Aclarar cordialmente que en celulares de gama media/entrada o con varios dispositivos conectados en simultáneo (TV, consolas, notebooks, celulares) las mediciones Wi-Fi pueden rondar valores menores (ej. ~150 Mbps) por límites del equipo cliente o del Wi-Fi.",
+].join("\n");
+
+async function loadCommercialPlansContext(): Promise<string> {
   if (isDemoMode) {
-    return [
-      "[CATÁLOGO COMERCIAL VIGENTE • CARALE INTERNET]",
-      "• Residencial: Fibra Simétrica 100, 300, 600 Mbps y 1 Gbps con ONU WiFi 6.",
-      "• Empresas B2B: Enlaces Dedicados 1:1 con SLA garantizado 99.8%, IP Fija y BGP.",
-      "• Mayorista: Puertos 10G/100G, transporte DWDM e interconexión CABASE / IXP.",
-    ].join("\n");
+    return AUTHORITATIVE_COMMERCIAL_POLICY;
   }
 
   try {
@@ -43,21 +46,28 @@ async function loadCommercialPlansContext(): Promise<string | null> {
       LIMIT 6;
     `) as Record<string, unknown>[];
 
-    if (rows.length === 0) return null;
+    if (rows.length === 0) return AUTHORITATIVE_COMMERCIAL_POLICY;
 
-    const lines = ["[CATÁLOGO COMERCIAL VIGENTE • CARALE INTERNET]"];
+    // Filtrar cualquier mención heredada >300 Mbps para mantener el tope comercial estricto
+    const sanitizedLines = [AUTHORITATIVE_COMMERCIAL_POLICY];
     for (const p of rows) {
+      const rawText = `${String(p.title || "")} ${String(p.description || "")} ${
+        Array.isArray(p.features) ? p.features.join(" ") : ""
+      }`;
+      if (/\b(500|600)\s*mbps\b|\b\d+\s*gbps\b|10g\/100g/i.test(rawText)) {
+        continue;
+      }
       const feats = Array.isArray(p.features) ? p.features.join(" | ") : "";
-      lines.push(
+      sanitizedLines.push(
         `• [${String(p.category).toUpperCase()}] ${p.title}${p.badge ? ` (${p.badge})` : ""}: ${p.description}${
           feats ? ` — Incluye: ${feats}` : ""
         }`
       );
     }
-    return lines.join("\n");
+    return sanitizedLines.join("\n");
   } catch (err) {
     console.warn("[SUBSCRIBER_AGENT] Error cargando planes comerciales:", err);
-    return null;
+    return AUTHORITATIVE_COMMERCIAL_POLICY;
   }
 }
 
@@ -74,14 +84,20 @@ export async function runSubscriberAgent(params: {
 }): Promise<RouterResponse> {
   const handoffCheck = detectHumanHandoffRequest(params.lastUserMessage);
 
-  // 1. Consultar contexto en vivo al Agente CUBE + catálogo si la intención es comercial
+  const needsCommercialOrSpeedPolicy =
+    params.intent === "subscriber_commercial" ||
+    /(mbps|megas|velocidad|speedtest|test\s+de\s+velocidad|wifi|wi-fi|lento|lenta|cobertura|lan[uú]s|avellaneda|zona|barrio)/i.test(
+      params.lastUserMessage
+    );
+
+  // 1. Consultar contexto en vivo al Agente CUBE + catálogo/política comercial cuando aplica
   const [cubeContext, commercialContext] = await Promise.all([
     resolveLiveTelemetryContext({
       userMessage: params.lastUserMessage,
       explicitClienteId: params.clienteId,
       phoneNumber: params.phoneNumber,
     }),
-    params.intent === "subscriber_commercial" ? loadCommercialPlansContext() : Promise.resolve(null),
+    needsCommercialOrSpeedPolicy ? loadCommercialPlansContext() : Promise.resolve(AUTHORITATIVE_COMMERCIAL_POLICY),
   ]);
 
   const contextBlocks: string[] = [];

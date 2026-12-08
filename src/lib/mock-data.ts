@@ -57,7 +57,7 @@ export const MOCK_CLIENTES: ClienteMock[] = [
   {
     id: "CLI-1088",
     nombre: "Transportes & Logística S.A.",
-    plan: "Fibra Corporativa 500 Mbps + IP Fija",
+    plan: "Plan Comercial 300 Mbps + IP Fija",
     ipPppoe: "181.45.22.10",
     estadoPppoe: "Conectado",
     estadoFacturacion: "Moroso",
@@ -145,7 +145,7 @@ export const MOCK_TICKETS: TicketMock[] = [
   {
     id: "TCK-780",
     cliente: "Juan Carlos Gómez",
-    asunto: "Solicitud de upgrade de plan a 600 Mbps",
+    asunto: "Solicitud de actualización de plan a 300 Mbps",
     prioridad: "Baja",
     estado: "Abierto",
     creado: "Ayer",
