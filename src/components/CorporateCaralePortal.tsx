@@ -421,7 +421,7 @@ export default function CorporateCaralePortal() {
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-[1.06]">
               Internet de fibra óptica pensado para tu{" "}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-300 to-blue-400">
-                hogar y tu comercio.
+                hogar, tu comercio y tu empresa.
               </span>
             </h1>
 
@@ -946,7 +946,7 @@ export default function CorporateCaralePortal() {
                 CARALE COMUNICACIONES
               </span>
               <span className="block text-[11px] text-slate-400">
-                Internet de fibra óptica para hogares y comercios
+                Internet de fibra óptica para hogares, comercios y empresas
               </span>
             </div>
           </div>
