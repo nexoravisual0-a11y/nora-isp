@@ -151,7 +151,7 @@ export class MockCubeAdapter implements CubeAdapter {
       ispcubeId: "1029",
       nombre: "Juan Carlos Gómez",
       dni: "32109845",
-      telefono: "+5493786414533",
+      telefono: "+5491131717941",
       domicilio: "Av. Hipólito Yrigoyen 4520, Lanús Oeste",
       plan: "Fibra 300 Mbps Simétrico",
       ipPppoe: "100.64.12.44",

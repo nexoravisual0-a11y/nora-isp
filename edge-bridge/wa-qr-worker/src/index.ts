@@ -145,8 +145,40 @@ function extractPhoneFromJid(jid: string | undefined | null): string | null {
   return digits ? `+${digits}` : null;
 }
 
+function unwrapMessageContent(raw: WAMessage["message"]): WAMessage["message"] {
+  let current = raw;
+  for (let i = 0; i < 4 && current; i++) {
+    if (current.ephemeralMessage?.message) {
+      current = current.ephemeralMessage.message;
+      continue;
+    }
+    if (current.viewOnceMessage?.message) {
+      current = current.viewOnceMessage.message;
+      continue;
+    }
+    if (current.viewOnceMessageV2?.message) {
+      current = current.viewOnceMessageV2.message;
+      continue;
+    }
+    if (current.viewOnceMessageV2Extension?.message) {
+      current = current.viewOnceMessageV2Extension.message;
+      continue;
+    }
+    if (current.documentWithCaptionMessage?.message) {
+      current = current.documentWithCaptionMessage.message;
+      continue;
+    }
+    if (current.deviceSentMessage?.message) {
+      current = current.deviceSentMessage.message;
+      continue;
+    }
+    break;
+  }
+  return current;
+}
+
 function extractMessageText(msg: WAMessage): string {
-  const m = msg.message;
+  const m = unwrapMessageContent(msg.message);
   if (!m) return "";
   if (m.conversation) return m.conversation.trim();
   if (m.extendedTextMessage?.text) return m.extendedTextMessage.text.trim();
@@ -385,13 +417,21 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
         const text = extractMessageText(msg);
         if (!text) continue;
 
-        const from = extractPhoneFromJid(remoteJid);
+        // Soportar tanto @s.whatsapp.net como @lid (usando remoteJidAlt/senderPn si viene presente para identificar teléfono)
+        const keyExt = msg.key as typeof msg.key & { remoteJidAlt?: string; senderPn?: string };
+        const preferredPhoneJid =
+          (remoteJid.endsWith("@lid") && (keyExt.remoteJidAlt || keyExt.senderPn)) || remoteJid;
+        const from = extractPhoneFromJid(preferredPhoneJid) || extractPhoneFromJid(remoteJid);
         if (!from) continue;
 
-        // Registrar JID exacto para que respuestas salientes funcionen incluso con cuentas @lid
+        // Registrar JID exacto para ambos (teléfono real y dígitos del @lid) de modo que cualquier respuesta saliente funcione
         const fromDigits = from.replace(/\D/g, "");
         if (fromDigits) {
           lastJidByPhone.set(fromDigits, remoteJid);
+        }
+        const lidDigits = extractPhoneFromJid(remoteJid)?.replace(/\D/g, "");
+        if (lidDigits) {
+          lastJidByPhone.set(lidDigits, remoteJid);
         }
 
         const pushName = msg.pushName || null;

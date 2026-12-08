@@ -182,10 +182,17 @@ const SERVICE_NOTICES = [
   },
 ];
 
-const DEFAULT_WHATSAPP_NUMBER = "5493786414533";
+const OFFICIAL_CARALE_WHATSAPP = "5491131717941";
+const ADMIN_CARALE_WHATSAPP =
+  (process.env.NEXT_PUBLIC_CARALE_ADMIN_WHATSAPP || "").replace(/\D/g, "") ||
+  OFFICIAL_CARALE_WHATSAPP;
 
 function formatWhatsappDisplay(digits: string): string {
   const clean = digits.replace(/\D/g, "");
+  // Formato AMBA (+54 9 11 XXXX-XXXX)
+  if (clean.startsWith("54911") && clean.length === 13) {
+    return `+54 9 11 ${clean.slice(5, 9)}-${clean.slice(9)}`;
+  }
   if (clean.startsWith("549") && clean.length >= 12) {
     const area = clean.slice(3, 7);
     const body = clean.slice(7);
@@ -197,7 +204,7 @@ function formatWhatsappDisplay(digits: string): string {
 export default function CorporateCaralePortal() {
   const [planTab, setPlanTab] = useState<"hogar" | "comercios">("hogar");
   const [coverageQuery, setCoverageQuery] = useState("");
-  const [whatsappDigits, setWhatsappDigits] = useState<string>(DEFAULT_WHATSAPP_NUMBER);
+  const [whatsappDigits, setWhatsappDigits] = useState<string>(OFFICIAL_CARALE_WHATSAPP);
 
   // Estado del Chat de Caralita (agente `public`)
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -224,8 +231,9 @@ export default function CorporateCaralePortal() {
         const res = await fetch("/api/bridge/qr-status", { cache: "no-store" });
         const data = await res.json();
         const linkedPhone = data?.sessions?.public?.phoneNumber;
-        if (typeof linkedPhone === "string" && linkedPhone.replace(/\D/g, "").length >= 10) {
-          setWhatsappDigits(linkedPhone.replace(/\D/g, ""));
+        const cleanLinked = typeof linkedPhone === "string" ? linkedPhone.replace(/\D/g, "") : "";
+        if (cleanLinked.length >= 10) {
+          setWhatsappDigits(cleanLinked);
         }
       } catch {
         // Mantener número institucional por defecto
@@ -250,11 +258,11 @@ export default function CorporateCaralePortal() {
     return () => URL.revokeObjectURL(url);
   }, [selectedFile]);
 
-  const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
-    "Hola Caralita, escribo desde la web de CARALE Comunicaciones."
-  )}`;
+  const whatsappDirectUrl = `https://wa.me/${whatsappDigits}`;
+  const whatsappUrl = whatsappDirectUrl;
+  const adminWhatsappUrl = `https://wa.me/${ADMIN_CARALE_WHATSAPP}`;
   const whatsappQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(
-    whatsappUrl
+    whatsappDirectUrl
   )}`;
 
   const scrollToSection = (id: string) => {
@@ -330,9 +338,9 @@ export default function CorporateCaralePortal() {
 
       const ticketNotice: ChatTicketNotice | null = firstTicket?.ticket_id
         ? {
-            ticketId: String(firstTicket.ticket_id),
-            status: "Recibido por guardia técnica",
-          }
+          ticketId: String(firstTicket.ticket_id),
+          status: "Recibido por guardia técnica",
+        }
         : null;
 
       setMessages((prev) => [
@@ -391,11 +399,11 @@ export default function CorporateCaralePortal() {
               <CaraleLogo className="h-9 w-9 sm:h-10 sm:w-10 text-white drop-shadow-[0_0_10px_rgba(56,189,248,0.35)]" />
             </div>
             <div className="flex flex-col leading-none">
-              <span className="font-black tracking-[0.14em] text-white text-2xl sm:text-[26px] leading-none group-hover:text-cyan-200 transition-colors drop-shadow-[0_0_12px_rgba(56,189,248,0.22)]">
+              <span className="font-black tracking-[0.16em] text-white text-2xl sm:text-[26px] leading-none uppercase group-hover:text-cyan-200 transition-colors drop-shadow-[0_0_12px_rgba(56,189,248,0.22)]">
                 CARALE
               </span>
-              <span className="text-[10px] sm:text-[11px] tracking-[0.24em] text-cyan-300 font-bold uppercase mt-1 leading-none">
-                COMUNICACIONES · FIBRA ÓPTICA
+              <span className="text-[10px] sm:text-[11px] tracking-[0.26em] text-cyan-300 font-bold uppercase mt-1 leading-none">
+                COMUNICACIONES
               </span>
             </div>
           </Link>
@@ -644,11 +652,10 @@ export default function CorporateCaralePortal() {
             <button
               type="button"
               onClick={() => setPlanTab("hogar")}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${
-                planTab === "hogar"
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${planTab === "hogar"
                   ? "bg-white text-slate-950 shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Wifi className="h-4 w-4" />
               <span>Hogar</span>
@@ -656,11 +663,10 @@ export default function CorporateCaralePortal() {
             <button
               type="button"
               onClick={() => setPlanTab("comercios")}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${
-                planTab === "comercios"
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${planTab === "comercios"
                   ? "bg-white text-slate-950 shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Building2 className="h-4 w-4" />
               <span>Comercios y Empresas</span>
@@ -669,20 +675,18 @@ export default function CorporateCaralePortal() {
         </div>
 
         <div
-          className={`grid grid-cols-1 gap-6 ${
-            activePlans.length === 2 ? "md:grid-cols-2 max-w-5xl mx-auto" : "md:grid-cols-3"
-          }`}
+          className={`grid grid-cols-1 gap-6 ${activePlans.length === 2 ? "md:grid-cols-2 max-w-5xl mx-auto" : "md:grid-cols-3"
+            }`}
         >
           {activePlans.map((plan) => {
             const isHighlighted = Boolean(plan.badge);
             return (
               <article
                 key={plan.id}
-                className={`rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition-all ${
-                  isHighlighted
+                className={`rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition-all ${isHighlighted
                     ? "border border-cyan-400/50 bg-gradient-to-b from-slate-900/95 to-slate-950 shadow-2xl shadow-cyan-950/50"
                     : "border border-slate-800 bg-slate-900/70 hover:border-slate-700"
-                }`}
+                  }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-4">
@@ -715,11 +719,10 @@ export default function CorporateCaralePortal() {
                 <button
                   type="button"
                   onClick={() => openChatWithPrompt(plan.prompt, true)}
-                  className={`mt-8 w-full py-3 px-4 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition ${
-                    isHighlighted
+                  className={`mt-8 w-full py-3 px-4 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition ${isHighlighted
                       ? "bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg shadow-cyan-500/20"
                       : "bg-slate-800 hover:bg-slate-700 text-white"
-                  }`}
+                    }`}
                 >
                   <span>{plan.ctaText}</span>
                   <ArrowRight className="h-4 w-4" />
@@ -878,13 +881,12 @@ export default function CorporateCaralePortal() {
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-[15px] font-extrabold text-white tracking-tight">{notice.title}</h3>
                     <span
-                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
-                        notice.tone === "emerald"
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${notice.tone === "emerald"
                           ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                           : notice.tone === "cyan"
-                          ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
-                          : "bg-blue-500/15 text-blue-300 border-blue-500/30"
-                      }`}
+                            ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/30"
+                            : "bg-blue-500/15 text-blue-300 border-blue-500/30"
+                        }`}
                     >
                       {notice.badge}
                     </span>
@@ -897,84 +899,182 @@ export default function CorporateCaralePortal() {
         </div>
       </section>
 
-      {/* 6. Tarjeta Visible de WhatsApp + QR para Reclamos y Consultas */}
+      {/* 6. Canales Oficiales de WhatsApp: Atención al Cliente (Caralita) + Carale Admin */}
       <section id="whatsapp" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-11 sm:py-12 border-t border-slate-800/60">
-        <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-slate-900/95 via-[#071824] to-slate-950 p-6 sm:p-10 shadow-2xl">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold">
-                <MessageCircle className="h-3.5 w-3.5" />
-                <span>WhatsApp Oficial de Atención</span>
+        <div className="mb-8 space-y-2">
+          <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-emerald-300">
+            Canales Oficiales de WhatsApp
+          </span>
+          <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-[1.1]">
+            Reclamos y consultas directo desde tu WhatsApp
+          </h2>
+          <p className="text-sm sm:text-base text-slate-300 max-w-2xl">
+            Elegí el canal que necesitás para comunicarte al instante con nuestro equipo de atención o administración.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Tarjeta 1: Servicio de Atención al Cliente (Caralita) + QR */}
+          <div className="lg:col-span-7 rounded-3xl border border-emerald-500/35 bg-gradient-to-br from-slate-900/95 via-[#071824] to-slate-950 p-6 sm:p-8 shadow-2xl flex flex-col justify-between gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+              <div className="md:col-span-7 space-y-4">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold">
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>Servicio de Atención al Cliente</span>
+                </div>
+
+                <div>
+                  <h3 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+                    Servicio de Atención al Cliente
+                  </h3>
+                  <p className="text-sm font-bold text-cyan-300 mt-1">
+                    Asistencia con Caralita · Soporte y reclamos
+                  </p>
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Escaneá el QR o escribinos por WhatsApp para consultar planes, verificar factibilidad en tu dirección
+                  o iniciar un reclamo con seguimiento inmediato.
+                </p>
+
+                <div className="rounded-2xl border border-emerald-500/25 bg-slate-950/70 px-4 py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      WhatsApp Oficial
+                    </span>
+                    <span className="block text-base sm:text-lg font-black tracking-tight text-white">
+                      {formatWhatsappDisplay(whatsappDigits)}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-extrabold uppercase px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    En línea
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <a
+                    href={whatsappDirectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow-lg shadow-emerald-500/20 transition"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Escribir por WhatsApp</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsChatOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl border border-slate-700 bg-slate-900/80 hover:border-cyan-400/50 text-white text-xs sm:text-sm font-bold transition"
+                  >
+                    <Sparkles className="h-4 w-4 text-cyan-400" />
+                    <span>Chatear en la web</span>
+                  </button>
+                </div>
               </div>
 
-              <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-                Reclamos y consultas directo desde tu WhatsApp
-              </h2>
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-                Escaneá el código QR con la cámara de tu celular o tocá el botón para conversar con{" "}
-                <strong className="text-white">Caralita</strong>. Podés consultar planes, enviar comprobantes de pago o
-                iniciar un reclamo con seguimiento inmediato.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold shadow-lg shadow-emerald-500/20 transition"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>Escribir por WhatsApp ({formatWhatsappDisplay(whatsappDigits)})</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={() => setIsChatOpen(true)}
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-slate-700 bg-slate-900/80 hover:border-cyan-400/50 text-white text-sm font-bold transition"
-                >
-                  <Sparkles className="h-4 w-4 text-cyan-400" />
-                  <span>Chatear acá en la web</span>
-                </button>
+              {/* QR Escaneable directo a https://wa.me/5491131717941 */}
+              <div className="md:col-span-5 flex flex-col items-center justify-center">
+                <div className="rounded-3xl border border-emerald-400/30 bg-slate-950/85 p-4 text-center space-y-2.5 shadow-xl w-full max-w-[220px]">
+                  <div className="bg-white p-2 rounded-2xl inline-block">
+                    <img
+                      src={whatsappQrUrl}
+                      alt="Código QR para escribir al Servicio de Atención al Cliente de CARALE Comunicaciones"
+                      width={176}
+                      height={176}
+                      className="w-[176px] h-[176px] rounded-xl block"
+                    />
+                  </div>
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-300">
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>Escaneá para abrir WhatsApp</span>
+                  </div>
+                  <p className="text-[11px] font-semibold text-slate-300">
+                    {formatWhatsappDisplay(whatsappDigits)}
+                  </p>
+                </div>
               </div>
             </div>
+          </div>
 
-            {/* QR Escaneable a WhatsApp */}
-            <div className="lg:col-span-4 flex flex-col items-center justify-center">
-              <div className="rounded-3xl border border-emerald-400/30 bg-slate-950/80 p-5 text-center space-y-3 shadow-xl">
-                <div className="bg-white p-2.5 rounded-2xl inline-block">
-                  <img
-                    src={whatsappQrUrl}
-                    alt="Código QR para escribir por WhatsApp a CARALE Comunicaciones"
-                    width={190}
-                    height={190}
-                    className="w-[190px] h-[190px] rounded-xl block"
-                  />
+          {/* Tarjeta 2: Carale Admin (Administración y Altas) */}
+          <div className="lg:col-span-5 rounded-3xl border border-cyan-500/30 bg-gradient-to-br from-slate-900/95 via-[#081529] to-slate-950 p-6 sm:p-8 shadow-2xl flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 text-xs font-bold">
+                  <Building2 className="h-3.5 w-3.5" />
+                  <span>Administración y Altas</span>
                 </div>
-                <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-300">
-                  <QrCode className="h-3.5 w-3.5" />
-                  <span>Escaneá para abrir WhatsApp</span>
-                </div>
-                <p className="text-[11px] text-slate-400">Atención a clientes, pagos y soporte</p>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-300 border border-blue-400/30">
+                  Canal Directo
+                </span>
               </div>
+
+              <div>
+                <h3 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+                  Carale Admin
+                </h3>
+                <p className="text-sm font-semibold text-cyan-300 mt-1">
+                  Gestión administrativa, facturación y consultas comerciales
+                </p>
+              </div>
+
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Canal dedicado para altas de servicio, envío de comprobantes, cambios de titularidad, facturación de
+                comercios y propuestas a medida.
+              </p>
+
+              <ul className="space-y-2 pt-1">
+                {[
+                  "Altas nuevas y coordinación administrativa",
+                  "Facturación, medios de pago y comprobantes",
+                  "Consultas comerciales para comercios y empresas",
+                ].map((item) => (
+                  <li key={item} className="flex items-center gap-2 text-xs text-slate-200">
+                    <CheckCircle2 className="h-4 w-4 text-cyan-400 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-slate-800/80">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Contacto WhatsApp Administración</span>
+                <span className="font-bold text-white">{formatWhatsappDisplay(ADMIN_CARALE_WHATSAPP)}</span>
+              </div>
+
+              <a
+                href={adminWhatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-extrabold shadow-lg shadow-cyan-500/20 transition"
+              >
+                <PhoneCall className="h-4 w-4" />
+                <span>Contactar a Carale Admin</span>
+                <ArrowRight className="h-4 w-4" />
+              </a>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 7. Footer Corporativo */}
+      {/* 7. Footer Corporativo con Identidad Oficial CARALE Consistente */}
       <footer className="relative z-10 border-t border-slate-800/80 bg-[#030712] py-10 pb-24 sm:pb-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-3">
-            <CaraleLogo className="h-7 w-7 text-white" />
-            <div>
-              <span className="block text-sm font-extrabold tracking-wider text-white">
-                CARALE COMUNICACIONES
+          <Link href="/" aria-label="CARALE Comunicaciones Inicio" className="flex items-center gap-3 group">
+            <div className="flex items-center justify-center p-1.5 rounded-xl bg-slate-900/85 border border-cyan-400/35 group-hover:border-cyan-300/60 transition">
+              <CaraleLogo className="h-8 w-8 text-white drop-shadow-[0_0_8px_rgba(56,189,248,0.3)]" />
+            </div>
+            <div className="flex flex-col leading-none">
+              <span className="font-black tracking-[0.16em] text-white text-lg leading-none uppercase">
+                CARALE
               </span>
-              <span className="block text-[11px] text-slate-400">
-                Internet de fibra óptica para hogares, comercios y empresas
+              <span className="text-[9px] tracking-[0.26em] text-cyan-300 font-bold uppercase mt-1 leading-none">
+                COMUNICACIONES
               </span>
             </div>
-          </div>
+          </Link>
 
           <div className="flex flex-wrap items-center justify-center gap-5 text-xs text-slate-400">
             <button onClick={() => scrollToSection("planes")} className="hover:text-white transition">
@@ -1087,11 +1187,10 @@ export default function CorporateCaralePortal() {
                 return (
                   <div key={idx} className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
                     <div
-                      className={`max-w-[86%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
-                        isUser
+                      className={`max-w-[86%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${isUser
                           ? "bg-gradient-to-r from-cyan-600 to-blue-600 text-white rounded-br-sm"
                           : "bg-slate-900 border border-slate-800 text-slate-200 rounded-bl-sm"
-                      }`}
+                        }`}
                     >
                       {msg.photoUrl && (
                         <img

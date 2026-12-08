@@ -283,9 +283,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <NexoraBadge />
             </div>
             <div>
-              Soporte:{" "}
-              <a href="tel:3786414533" className="hover:text-cyan-400 text-zinc-300 transition font-mono">
-                3786414533
+              WhatsApp:{" "}
+              <a
+                href="https://wa.me/5491131717941"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-cyan-400 text-zinc-300 transition font-mono"
+              >
+                +54 9 11 3171-7941
               </a>{" "}
               | Email:{" "}
               <a

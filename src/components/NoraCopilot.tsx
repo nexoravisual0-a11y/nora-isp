@@ -273,9 +273,14 @@ export default function NoraCopilot({ isOpen, onClose }: NoraCopilotProps) {
 
           {/* Firma Oficial Nexora One */}
           <div className="text-center text-[10px] text-zinc-500 truncate pt-1 border-t border-slate-900">
-            Desarrollado por: <strong className="text-zinc-400">Nexora One</strong> | Soporte:{" "}
-            <a href="tel:3786414533" className="hover:text-cyan-400 text-zinc-400 font-mono">
-              3786414533
+            Desarrollado por: <strong className="text-zinc-400">Nexora One</strong> | WhatsApp:{" "}
+            <a
+              href="https://wa.me/5491131717941"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-cyan-400 text-zinc-400 font-mono"
+            >
+              +54 9 11 3171-7941
             </a>{" "}
             | Email:{" "}
             <a
