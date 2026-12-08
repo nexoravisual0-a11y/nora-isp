@@ -326,9 +326,9 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      await fetch("/api/noc/auth", { method: "DELETE" });
-      router.refresh();
-    } finally {
+      await fetch("/api/noc/auth", { method: "DELETE", credentials: "same-origin", cache: "no-store" });
+      window.location.replace("/noc");
+    } catch {
       setIsLoggingOut(false);
     }
   };

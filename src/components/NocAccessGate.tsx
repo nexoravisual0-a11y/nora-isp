@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { ShieldCheck, KeyRound, Lock, Loader2, AlertCircle, ArrowRight } from "lucide-react";
 import { CaraleLogo } from "@/components/ui/CaraleLogo";
 
 export default function NocAccessGate() {
-  const router = useRouter();
   const [token, setToken] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,19 +18,21 @@ export default function NocAccessGate() {
     try {
       const res = await fetch("/api/noc/auth", {
         method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: token.trim() }),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
         setError(data?.error || "Llave de acceso incorrecta.");
+        setIsSubmitting(false);
         return;
       }
-      setToken("");
-      router.refresh();
+      // Recarga completa para que el Server Component layout lea de inmediato la cookie HttpOnly
+      window.location.replace("/noc");
     } catch {
       setError("No pudimos validar la llave en este momento. Reintentá nuevamente.");
-    } finally {
       setIsSubmitting(false);
     }
   };
