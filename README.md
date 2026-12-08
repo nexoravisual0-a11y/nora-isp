@@ -4,6 +4,34 @@ Plataforma integral llave en mano para **CARALE Comunicaciones**: portal corpora
 
 ---
 
+## ⚡ Entrega rápida en 1 clic para administradores (sin ZIPs ni pasos manuales)
+
+Pensado para que cualquier administrador de **CARALE** instale, configure y valide el sistema en minutos desde una sola línea:
+
+### 1. Qué datos tener a mano antes de empezar
+- **De ISPCube:** URL interna del servidor (ej. `http://192.168.1.10:8080`) y **Token API** *(opcional: si aún no lo tenés, apretá Enter y el asistente activa el Modo Seguro de Pruebas sin errores)*.
+- **Acceso inicial:** Llave del tenant (por defecto `carale-dev-token`), `GROQ_API_KEY` para IA y cadena PostgreSQL `DATABASE_URL` *(si faltan datos opcionales, no falla)*.
+- **WhatsApp autorizados:** Números de celular de **Técnicos/Cuadrillas** y de **Gerencia** (formato `+549...`, separados por coma).
+
+### 2. Comando único de instalación guiada
+- **Windows (PowerShell):**
+  ```powershell
+  git clone https://github.com/nexoravisual0-a11y/nora-isp.git; cd nora-isp; npm run setup:carale
+  ```
+- **Linux / Servidor Proxmox LXC:**
+  ```bash
+  git clone https://github.com/nexoravisual0-a11y/nora-isp.git && cd nora-isp && npm run setup:carale
+  ```
+*(El asistente genera de forma segura `.env.local` y `edge-bridge/wa-qr-worker/.env`, instala dependencias faltantes, inicializa tablas si hay DB y prueba la conectividad automáticamente. Para verificar sin tocar archivos usá `npm run setup:carale -- --check`.)*
+
+### 3. Cómo ingresar a usar el sistema
+Una vez iniciado (`npm run dev` y `npm --prefix edge-bridge/wa-qr-worker start`):
+- **Usar a Caralita (Clientes):** Abrí **`http://localhost:3000/`** (o `https://nora-isp.vercel.app/`). Los clientes ven planes, cobertura, pagos, QR de WhatsApp y chatean directo con Caralita.
+- **Usar el Tablero NOC y vincular los WhatsApp:** Tocá **"Acceso Personal"** en el pie/cabecera o abrí **`http://localhost:3000/noc`**. Desde los botones **`QR Caralita`** y **`QR Nora Técnicos`** escaneás los celulares con WhatsApp en 1 paso y atendés derivaciones humanas desde **Mesa de Entrada**.
+- **Usar el Canal de Gerencia:** Ingresá a **`/noc`** para métricas en vivo de abonados, morosidad y alertas críticas, o a **`/nora`** para auditorías instantáneas en lenguaje natural (además de consultas desde los números cargados en `WA_MANAGEMENT_PHONES`).
+
+---
+
 ## 1. Mapa de Rutas y Roles
 
 | Ruta | Destinatario | Función |
