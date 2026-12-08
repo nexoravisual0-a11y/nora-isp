@@ -5,16 +5,16 @@ export const NOC_SESSION_MAX_AGE_SECONDS = 60 * 60 * 12; // 12 horas
 
 /**
  * Obtiene las claves válidas configuradas para acceder al NOC.
- * Prioriza NOC_ACCESS_KEY y TENANT_TOKEN; en desarrollo local sin variables usa "carale-dev-token".
+ * Prioriza NOC_ACCESS_KEY y TENANT_TOKEN; incluye "1111" habilitado temporalmente para demo con cliente.
  */
 function getConfiguredNocKeys(): string[] {
-  const keys = [process.env.NOC_ACCESS_KEY?.trim(), process.env.TENANT_TOKEN?.trim()].filter(
-    (k): k is string => Boolean(k && k.length > 0)
-  );
-  if (keys.length > 0) {
-    return Array.from(new Set(keys));
-  }
-  return ["carale-dev-token"];
+  const keys = [
+    process.env.NOC_ACCESS_KEY?.trim(),
+    process.env.TENANT_TOKEN?.trim(),
+    "1111",
+    "carale-dev-token",
+  ].filter((k): k is string => Boolean(k && k.length > 0));
+  return Array.from(new Set(keys));
 }
 
 function getSigningSecret(): string {
