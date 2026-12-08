@@ -31,6 +31,7 @@ import { cleanMessageText } from "@/lib/utils";
 interface CommercialPlanCard {
   id: string;
   segment: "hogar" | "comercios";
+  categoryLabel: string;
   title: string;
   speedLabel: string;
   badge?: string | null;
@@ -57,6 +58,7 @@ const DEFAULT_HOME_PLANS: CommercialPlanCard[] = [
   {
     id: "hogar-100",
     segment: "hogar",
+    categoryLabel: "Plan Hogar",
     title: "Fibra Hogar Esencial",
     speedLabel: "100 Mbps",
     badge: null,
@@ -73,6 +75,7 @@ const DEFAULT_HOME_PLANS: CommercialPlanCard[] = [
   {
     id: "hogar-300",
     segment: "hogar",
+    categoryLabel: "Plan Hogar",
     title: "Fibra Hogar Plus",
     speedLabel: "300 Mbps",
     badge: "Más elegido",
@@ -86,30 +89,15 @@ const DEFAULT_HOME_PLANS: CommercialPlanCard[] = [
     ctaText: "Quiero Fibra 300 Mbps",
     prompt: "Hola Caralita, me interesa contratar el plan Fibra Hogar 300 Mbps. ¿Cómo verifico cobertura?",
   },
-  {
-    id: "hogar-600",
-    segment: "hogar",
-    title: "Fibra Hogar Máxima",
-    speedLabel: "600 Mbps",
-    badge: "Alta performance",
-    description:
-      "Para hogares exigentes con múltiples televisores, consolas, cámaras de seguridad y trabajo remoto intensivo.",
-    features: [
-      "Capacidad sobrada para decenas de dispositivos",
-      "Instalación prolija y asesoramiento personalizado",
-      "Prioridad en gestiones y soporte técnico local",
-    ],
-    ctaText: "Consultar Fibra 600 Mbps",
-    prompt: "Hola Caralita, quiero información sobre el plan Fibra Hogar 600 Mbps.",
-  },
 ];
 
 const DEFAULT_BUSINESS_PLANS: CommercialPlanCard[] = [
   {
     id: "comercio-pro",
     segment: "comercios",
+    categoryLabel: "Plan Comercial",
     title: "Comercios & Oficinas",
-    speedLabel: "300 a 600 Mbps",
+    speedLabel: "300 Mbps",
     badge: "Ideal locales",
     description:
       "Conectividad pensada para posnets, facturación electrónica, cámaras, sistemas de gestión y atención al público sin interrupciones.",
@@ -119,13 +107,14 @@ const DEFAULT_BUSINESS_PLANS: CommercialPlanCard[] = [
       "Facturación clara y asesoramiento comercial directo",
     ],
     ctaText: "Cotizar para mi comercio",
-    prompt: "Hola Caralita, quiero cotizar internet de fibra para mi comercio u oficina.",
+    prompt: "Hola Caralita, quiero cotizar el plan comercial de 300 Mbps para mi comercio u oficina.",
   },
   {
-    id: "empresa-dedicada",
+    id: "plan-mayorista",
     segment: "comercios",
-    title: "Empresas & Proyectos a Medida",
-    speedLabel: "Hasta 1 Gbps",
+    categoryLabel: "Plan Mayorista",
+    title: "Plan a Medida",
+    speedLabel: "Consultar Servicio",
     badge: "Atención prioritaria",
     description:
       "Soluciones diseñadas para empresas, estudios profesionales, instituciones y predios productivos que necesitan máxima continuidad.",
@@ -134,8 +123,8 @@ const DEFAULT_BUSINESS_PLANS: CommercialPlanCard[] = [
       "Alta disponibilidad garantizada por contrato",
       "Evaluación personalizada según la ubicación de tu empresa",
     ],
-    ctaText: "Solicitar asesor comercial",
-    prompt: "Hola Caralita, necesito una propuesta de internet para empresa con atención prioritaria.",
+    ctaText: "Consultar Servicio",
+    prompt: "Hola Caralita, quiero consultar por el Plan Mayorista a medida para mi empresa o proyecto.",
   },
 ];
 
@@ -647,7 +636,7 @@ export default function CorporateCaralePortal() {
 
         <div
           className={`grid grid-cols-1 gap-6 ${
-            activePlans.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"
+            activePlans.length === 2 ? "md:grid-cols-2 max-w-5xl mx-auto" : "md:grid-cols-3"
           }`}
         >
           {activePlans.map((plan) => {
@@ -664,7 +653,7 @@ export default function CorporateCaralePortal() {
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-4">
                     <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
-                      {plan.segment === "hogar" ? "Plan Hogar" : "Plan Comercial"}
+                      {plan.categoryLabel}
                     </span>
                     {plan.badge && (
                       <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">

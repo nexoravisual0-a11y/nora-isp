@@ -51,7 +51,7 @@ const DEFAULT_PLANS: CommercialPlanData[] = [
     badge: null,
     description: "Velocidades simétricas para gaming competitivo, streaming 4K y teletrabajo sin microcortes por atenuación.",
     features: [
-      "Planes de 100, 300, 600 Mbps y 1 Gbps",
+      "Planes Hogar de 100 y 300 Mbps",
       "Módem ONU Dual Band WiFi 6 Gigabit",
       "Autogestión y soporte instantáneo vía Caralita",
     ],
