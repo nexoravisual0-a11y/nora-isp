@@ -62,6 +62,19 @@ const EDGE_BRIDGE_SECRET = (process.env.EDGE_BRIDGE_SECRET || "").trim();
 
 const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
 
+// Guardas globales para evitar que errores transitorios de protocolo en Baileys (ej. bad-request en status@broadcast) tumben el worker
+process.on("unhandledRejection", (reason) => {
+  const msg = reason instanceof Error ? reason.message : String(reason);
+  console.warn(`⚠️ [WA-WORKER] Promesa rechazada controlada (sin detener servicio): ${msg}`);
+});
+
+process.on("uncaughtException", (err) => {
+  console.warn(`⚠️ [WA-WORKER] Excepción no fatal controlada (sin detener servicio): ${err.message}`);
+});
+
+// Mapeo de dígitos -> JID original exacto (soporta tanto @s.whatsapp.net como @lid de WhatsApp moderno)
+const lastJidByPhone = new Map<string, string>();
+
 let lastCloudPushOk: boolean | null = null;
 let cloudPushInFlight = false;
 
@@ -150,6 +163,7 @@ function extractMessageText(msg: WAMessage): string {
 async function forwardInboundToNoraCore(params: {
   session: SessionKey;
   from: string;
+  remoteJid: string;
   pushName: string | null;
   text: string;
   externalMessageId: string | null;
@@ -160,40 +174,85 @@ async function forwardInboundToNoraCore(params: {
   }
 
   const webhookPath = cartridgeState?.cartridge.webhookTarget || "/api/webhooks/whatsapp";
-  const targetUrl = `${NORA_CORE_URL}${webhookPath.startsWith("/") ? "" : "/"}${webhookPath}`;
+  const normalizedPath = webhookPath.startsWith("/") ? webhookPath : `/${webhookPath}`;
+  const candidateBases = Array.from(new Set([NORA_CORE_URL, NORA_CLOUD_URL].filter(Boolean)));
 
-  try {
-    const res = await fetch(targetUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(EDGE_BRIDGE_SECRET ? { "x-bridge-secret": EDGE_BRIDGE_SECRET } : {}),
-      },
-      body: JSON.stringify({
-        source: "edge-bridge-qr",
-        session: params.session,
-        from: params.from,
-        pushName: params.pushName,
-        text: params.text,
-        externalMessageId: params.externalMessageId,
-      }),
-    });
+  const payloadBody = JSON.stringify({
+    source: "edge-bridge-qr",
+    session: params.session,
+    from: params.from,
+    remoteJid: params.remoteJid,
+    pushName: params.pushName,
+    text: params.text,
+    externalMessageId: params.externalMessageId,
+  });
 
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => "");
-      console.error(
-        `[WA-WORKER:${params.session}] Error reenviando a Nora Core (HTTP ${res.status}): ${errTxt.slice(0, 200)}`
-      );
-    } else {
+  for (const baseUrl of candidateBases) {
+    const targetUrl = `${baseUrl}${normalizedPath}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
+    try {
+      const res = await fetch(targetUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(EDGE_BRIDGE_SECRET ? { "x-bridge-secret": EDGE_BRIDGE_SECRET } : {}),
+        },
+        body: payloadBody,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => "");
+        console.error(
+          `[WA-WORKER:${params.session}] Error reenviando a ${targetUrl} (HTTP ${res.status}): ${errTxt.slice(0, 200)}`
+        );
+        continue;
+      }
+
+      const data = (await res.json().catch(() => ({}))) as {
+        result?: {
+          botSuppressed?: boolean;
+          replyText?: string;
+          outbound?: { delivered?: boolean };
+        };
+      };
+
       console.log(
-        `[WA-WORKER:${params.session}] Mensaje de ${params.from} reenviado a ${targetUrl} OK.`
+        `[WA-WORKER:${params.session}] Mensaje de ${params.from} procesado por ${targetUrl} OK.`
+      );
+
+      // Si Nora Core generó una respuesta válida y aún no fue entregada por callback (ej. Core en Vercel o timeout local),
+      // enviarla inmediatamente desde el socket Baileys al JID exacto (soporta @lid y @s.whatsapp.net).
+      const replyText = data?.result?.replyText?.trim();
+      const alreadyDelivered = Boolean(data?.result?.outbound?.delivered);
+      const botSuppressed = Boolean(data?.result?.botSuppressed);
+
+      if (replyText && !botSuppressed && !alreadyDelivered) {
+        const targetSession = sessions[params.session];
+        if (targetSession.connected && targetSession.socket) {
+          try {
+            const sent = await targetSession.socket.sendMessage(params.remoteJid, { text: replyText });
+            console.log(
+              `📤 [WA-WORKER:${params.session}] Respuesta directa entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
+            );
+          } catch (sendErr) {
+            console.error(
+              `[WA-WORKER:${params.session}] Error entregando respuesta directa a ${params.remoteJid}:`,
+              sendErr instanceof Error ? sendErr.message : String(sendErr)
+            );
+          }
+        }
+      }
+      return;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      console.error(
+        `[WA-WORKER:${params.session}] No se pudo contactar a ${targetUrl}:`,
+        err instanceof Error ? err.message : String(err)
       );
     }
-  } catch (err) {
-    console.error(
-      `[WA-WORKER:${params.session}] No se pudo contactar a Nora Core (${targetUrl}):`,
-      err instanceof Error ? err.message : String(err)
-    );
   }
 }
 
@@ -228,6 +287,8 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
       ),
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      shouldIgnoreJid: (jid: string) =>
+        !jid || jid === "status@broadcast" || jid.endsWith("@broadcast") || jid.endsWith("@newsletter"),
     });
 
     state.socket = sock;
@@ -327,16 +388,23 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
         const from = extractPhoneFromJid(remoteJid);
         if (!from) continue;
 
+        // Registrar JID exacto para que respuestas salientes funcionen incluso con cuentas @lid
+        const fromDigits = from.replace(/\D/g, "");
+        if (fromDigits) {
+          lastJidByPhone.set(fromDigits, remoteJid);
+        }
+
         const pushName = msg.pushName || null;
         const externalMessageId = msg.key.id || null;
 
         console.log(
-          `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`
+          `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} [${remoteJid}] (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`
         );
 
         await forwardInboundToNoraCore({
           session: sessionKey,
           from,
+          remoteJid,
           pushName,
           text,
           externalMessageId,
@@ -800,15 +868,17 @@ function createWorkerHttpServer(): http.Server {
         }
 
         const cleanDigits = toRaw.replace(/\D/g, "");
-        if (cleanDigits.length < 8) {
+        if (!toRaw.includes("@") && cleanDigits.length < 8) {
           sendJson(res, 400, { ok: false, error: `Número destino inválido: "${toRaw}"` });
           return;
         }
 
-        const jid = `${cleanDigits}@s.whatsapp.net`;
+        const jid = toRaw.includes("@")
+          ? toRaw
+          : lastJidByPhone.get(cleanDigits) || `${cleanDigits}@s.whatsapp.net`;
         const sent = await targetSession.socket.sendMessage(jid, { text });
 
-        console.log(`📤 [WA-WORKER:${sessionKey}] Enviado a +${cleanDigits} (ID: ${sent?.key?.id})`);
+        console.log(`📤 [WA-WORKER:${sessionKey}] Enviado a ${jid} (ID: ${sent?.key?.id})`);
         sendJson(res, 200, {
           ok: true,
           session: sessionKey,
