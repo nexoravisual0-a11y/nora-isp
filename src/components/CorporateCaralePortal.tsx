@@ -209,11 +209,12 @@ export default function CorporateCaralePortal() {
 
   // Estado del Chat de Caralita (agente `public`)
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [heroQuickInput, setHeroQuickInput] = useState("");
   const [messages, setMessages] = useState<PortalChatMessage[]>([
     {
       role: "assistant",
       content:
-        "¡Hola! Soy Caralita, tu asesora de CARALE Comunicaciones. Te puedo ayudar a verificar factibilidad técnica en tu dirección, elegir un plan de hasta 300 Mbps para tu hogar, comercio o empresa, consultar tus pagos o iniciar un reclamo. Contame, ¿en qué te puedo ayudar hoy?",
+        "¡Hola! Soy Caralita, de CARALE Comunicaciones. ¿Cómo estás? Contame en qué te puedo ayudar hoy y lo vemos juntos.",
     },
   ]);
   const [inputMessage, setInputMessage] = useState("");
@@ -351,16 +352,22 @@ export default function CorporateCaralePortal() {
         ...prev,
         {
           role: "assistant",
-          content: data.content || "Gracias por escribirnos. ¿En qué más te puedo ayudar?",
+          content:
+            (typeof data.content === "string" && data.content.trim()) ||
+            "¡Gracias por escribirme! Contame un poquito más sobre lo que necesitás así te ayudo ahora mismo.",
           ticketNotice,
         },
       ]);
-    } catch (err) {
-      setChatError(
-        err instanceof Error
-          ? err.message
-          : "Hubo una demora momentánea. También podés escribirnos directo por WhatsApp."
-      );
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content:
+            "Perdoná la demora, tuve un microcorte recién para responderte. ¿Me repetís tu consulta o preferís que sigamos directo por WhatsApp? Te atiendo enseguida.",
+        },
+      ]);
+      setChatError(null);
     } finally {
       setIsSending(false);
     }
@@ -369,6 +376,17 @@ export default function CorporateCaralePortal() {
   const handleSubmitChat = (e: React.FormEvent) => {
     e.preventDefault();
     void sendMessageText();
+  };
+
+  const handleHeroQuickSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = heroQuickInput.trim();
+    if (!text) {
+      setIsChatOpen(true);
+      return;
+    }
+    setHeroQuickInput("");
+    openChatWithPrompt(text, true);
   };
 
   const handleCoverageSubmit = (e: React.FormEvent) => {
@@ -556,71 +574,51 @@ export default function CorporateCaralePortal() {
                     </span>
                   </div>
                   <p className="text-xs text-cyan-300 font-semibold mt-0.5">
-                    Asesora Comercial y Soporte · CARALE Comunicaciones
+                    Asesora de Atención · CARALE Comunicaciones
                   </p>
                   <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                    Consultá al instante por planes, cobertura, pagos o el estado de tu servicio. Contame qué necesitás y te acompaño paso a paso.
+                    Estoy conectada para responderte al instante con trato cercano y sin vueltas. Escribime libremente lo que necesites.
                   </p>
                 </div>
               </div>
 
-              {/* Accesos Rápidos de Caralita */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    openChatWithPrompt("Hola Caralita, quiero consultar cobertura de internet en mi dirección.", true)
-                  }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
-                >
-                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
-                    <MapPin className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-                    Consultar cobertura
-                  </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Consultá si llegamos a tu dirección</span>
-                </button>
+              {/* Conversación directa en vivo (mantiene presencia completa de la tarjeta sin botones prearmados) */}
+              <div className="mt-5 rounded-2xl border border-slate-800/90 bg-slate-950/75 p-4 space-y-3.5">
+                <div className="flex items-start gap-2.5">
+                  <div className="h-7 w-7 rounded-full overflow-hidden ring-1 ring-cyan-400/50 shrink-0 mt-0.5">
+                    <img
+                      src="/caralita-avatar.jpg?v=2"
+                      alt="Caralita"
+                      className="h-full w-full object-cover object-[50%_20%]"
+                    />
+                  </div>
+                  <div className="rounded-2xl rounded-tl-sm border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-xs text-slate-200 leading-relaxed">
+                    ¡Hola! Soy Caralita. ¿Cómo estás? Escribime acá tu consulta y charlamos como si estuviéramos en línea ahora mismo.
+                  </div>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    openChatWithPrompt("Hola Caralita, contame qué planes de internet tienen disponibles.", true)
-                  }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
-                >
-                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
-                    <Wifi className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-                    Ver planes
-                  </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Opciones para hogar, comercio y empresa</span>
-                </button>
+                <form onSubmit={handleHeroQuickSubmit} className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={heroQuickInput}
+                    onChange={(e) => setHeroQuickInput(e.target.value)}
+                    placeholder="Escribile tu consulta a Caralita..."
+                    className="flex-1 min-w-0 rounded-xl border border-slate-700/90 bg-slate-900/90 px-3.5 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 transition"
+                  />
+                  <button
+                    type="submit"
+                    className="p-2.5 rounded-xl bg-gradient-to-r from-[#5B21B6] via-[#2563EB] to-[#06B6D4] hover:opacity-95 text-white shadow-md shadow-[#5B21B6]/25 transition shrink-0"
+                    title="Enviar consulta a Caralita"
+                    aria-label="Enviar consulta a Caralita"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    openChatWithPrompt("Hola Caralita, quiero consultar medios de pago o enviar mi comprobante.", true)
-                  }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
-                >
-                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
-                    <CreditCard className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-                    Pagos y facturación
-                  </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Medios de pago y envío de comprobantes</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    openChatWithPrompt("Hola Caralita, necesito iniciar un reclamo por mi servicio de internet.", true)
-                  }
-                  className="text-left p-3 rounded-2xl border border-slate-800 bg-slate-950/75 hover:border-cyan-400/60 hover:bg-slate-900 transition group"
-                >
-                  <span className="flex items-center gap-2 text-[13px] font-extrabold tracking-tight text-white group-hover:text-cyan-300">
-                    <ShieldCheck className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-                    Iniciar reclamo
-                  </span>
-                  <span className="block text-[11px] text-slate-400 mt-1">Revisamos tu línea rápido con tu DNI</span>
-                </button>
+                <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span>Respuesta inmediata las 24 hs · Atención directa con Caralita</span>
+                </p>
               </div>
 
               <div className="mt-4 pt-4 border-t border-slate-800/80 flex items-center justify-between gap-3">
@@ -1145,7 +1143,7 @@ export default function CorporateCaralePortal() {
             </div>
             <div className="text-left">
               <span className="block text-xs font-extrabold text-white">Hablá con Caralita</span>
-              <span className="block text-[10px] text-cyan-300">Consultá planes, cobertura o soporte</span>
+              <span className="block text-[10px] text-cyan-300">En línea · Escribime tu consulta</span>
             </div>
           </button>
         ) : (
@@ -1187,26 +1185,6 @@ export default function CorporateCaralePortal() {
                   <X className="h-5 w-5" />
                 </button>
               </div>
-            </div>
-
-            {/* Chips de Acceso Rápido */}
-            <div className="px-3.5 py-2 border-b border-slate-800/80 bg-slate-950/90 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-              {[
-                { label: "Consultar cobertura", prompt: "Hola Caralita, quiero consultar cobertura en mi dirección." },
-                { label: "Ver planes", prompt: "Hola Caralita, contame qué planes de internet tienen disponibles." },
-                { label: "Pagos y comprobantes", prompt: "Hola Caralita, quiero consultar medios de pago o enviar mi comprobante." },
-                { label: "Necesito soporte", prompt: "Hola Caralita, necesito iniciar un reclamo por mi servicio de internet." },
-              ].map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  onClick={() => void sendMessageText(chip.prompt)}
-                  disabled={isSending}
-                  className="shrink-0 px-2.5 py-1 rounded-full border border-slate-800 bg-slate-900 hover:border-cyan-400/50 hover:text-cyan-200 text-[11px] font-semibold text-slate-300 transition disabled:opacity-50"
-                >
-                  {chip.label}
-                </button>
-              ))}
             </div>
 
             {/* Mensajes */}
@@ -1307,7 +1285,7 @@ export default function CorporateCaralePortal() {
                 type="text"
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
-                placeholder="Contame qué necesitás o escribí tu DNI..."
+                placeholder="Escribí tu mensaje para Caralita..."
                 className="flex-1 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
               />
               <button

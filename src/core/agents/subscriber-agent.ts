@@ -131,27 +131,54 @@ export async function runSubscriberAgent(params: {
     userRole: "abonado",
   });
 
-  const completion = await runLlmCompletion({
-    systemPrompt: CARALITA_PUBLIC_PROMPT,
-    contextBlocks,
-    messages: params.messages,
-    tools: [TOOL_BUSCAR_CLIENTE, TOOL_CONSULTAR_NODO, TOOL_CREAR_TICKET, TOOL_CONSULTAR_PROCEDIMIENTO],
-    toolExecutors,
-    image: params.image,
-    model: params.model,
-    temperature: params.temperature ?? 0.35,
-  });
+  let content = "";
+  let provider = "fallback";
+  let modelUsed = params.model || "fallback";
+  let usage: RouterResponse["usage"];
+
+  try {
+    const completion = await runLlmCompletion({
+      systemPrompt: CARALITA_PUBLIC_PROMPT,
+      contextBlocks,
+      messages: params.messages,
+      tools: [TOOL_BUSCAR_CLIENTE, TOOL_CONSULTAR_NODO, TOOL_CREAR_TICKET, TOOL_CONSULTAR_PROCEDIMIENTO],
+      toolExecutors,
+      image: params.image,
+      model: params.model,
+      temperature: params.temperature ?? 0.55,
+    });
+    content = (completion.content || "").trim();
+    provider = completion.provider;
+    modelUsed = completion.model;
+    usage = completion.usage;
+  } catch (err) {
+    console.error("[SUBSCRIBER_AGENT LLM ERROR — aplicando respuesta humana de respaldo]:", err);
+  }
+
+  // Garantía anti-silencio: Caralita nunca queda muda ante el cliente
+  if (!content) {
+    if (handoffCheck.triggered) {
+      content =
+        "Ya mismo derivo tu mensaje a una persona de nuestro equipo para que te atienda de forma directa. Si querés, también podés escribirnos por WhatsApp para seguirlo al instante.";
+    } else if (/^(hola|buen\s*d[ií]a|buenas|hey|saludos|que\s*tal|c[oó]mo\s*est[aá]s)/i.test(params.lastUserMessage.trim())) {
+      content =
+        "¡Hola! Soy Caralita, de CARALE Comunicaciones. ¿Cómo estás? Contame en qué te puedo ayudar hoy.";
+    } else {
+      content =
+        "Recibí tu mensaje. En este instante tuve una pequeña demora técnica para procesarlo, ¿me contás un poquito más o me repetís tu consulta? También podés escribirnos directo por WhatsApp y te respondemos enseguida.";
+    }
+  }
 
   return {
     success: true,
     role: "assistant",
-    content: completion.content,
+    content,
     technicalPayload: toolState.activePayload,
     ticketsCreados: toolState.ticketsCreados,
     contextInjected: contextBlocks.length > 0,
-    provider: completion.provider,
-    model: completion.model,
-    usage: completion.usage,
+    provider,
+    model: modelUsed,
+    usage,
     channel: params.channel,
     intent: handoffCheck.triggered ? "human_handoff" : params.intent,
     agent: "subscriber-agent",
