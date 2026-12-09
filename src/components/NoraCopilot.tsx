@@ -12,10 +12,7 @@ import {
   ShieldAlert,
   FileText,
   QrCode,
-  CheckCircle2,
   AlertCircle,
-  HelpCircle,
-  Cpu,
 } from "lucide-react";
 
 interface CopilotMessage {
@@ -26,13 +23,25 @@ interface CopilotMessage {
 interface NoraCopilotProps {
   isOpen: boolean;
   onClose: () => void;
+  /** "drawer" (default): cajón lateral superpuesto; "panel": panel lateral fijo integrado en /noc */
+  variant?: "drawer" | "panel";
+  /** Permite precargar una consulta desde una tarjeta de ticket o nodo del NOC */
+  externalPrompt?: string | null;
+  onExternalPromptConsumed?: () => void;
 }
 
-export default function NoraCopilot({ isOpen, onClose }: NoraCopilotProps) {
+export default function NoraCopilot({
+  isOpen,
+  onClose,
+  variant = "drawer",
+  externalPrompt = null,
+  onExternalPromptConsumed,
+}: NoraCopilotProps) {
+  const isPanel = variant === "panel";
   const [messages, setMessages] = useState<CopilotMessage[]>([
     {
       role: "assistant",
-      content: "Hola, soy Nora. ¿En qué tarea operativa o reporte del NOC te asisto hoy?",
+      content: "Hola, soy Nora. ¿En qué tarea operativa, diagnóstico de nodo o despacho del NOC te asisto hoy?",
     },
   ]);
   const [input, setInput] = useState("");
@@ -42,27 +51,38 @@ export default function NoraCopilot({ isOpen, onClose }: NoraCopilotProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto scroll
+  // Precargar consulta externa (ej. clic en "Diagnosticar" desde un nodo o ticket)
   useEffect(() => {
-    if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-      setTimeout(() => inputRef.current?.focus(), 150);
+    if (externalPrompt && (isPanel || isOpen)) {
+      setInput(externalPrompt);
+      setTimeout(() => inputRef.current?.focus(), 80);
+      onExternalPromptConsumed?.();
     }
-  }, [isOpen, messages, isLoading]);
+  }, [externalPrompt, isPanel, isOpen, onExternalPromptConsumed]);
 
-  // Cerrar con Escape
+  // Auto scroll al llegar nuevos mensajes
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) {
-        onClose();
+    if (isPanel || isOpen) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      if (!isPanel) {
+        setTimeout(() => inputRef.current?.focus(), 150);
       }
+    }
+  }, [isPanel, isOpen, messages, isLoading]);
+
+  // Cerrar con Escape en modo drawer
+  useEffect(() => {
+    if (isPanel || !isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isPanel, isOpen, onClose]);
 
   const handleQuickQuestion = (pregunta: string) => {
     setInput(pregunta);
+    inputRef.current?.focus();
   };
 
   const handleSendMessage = async (e?: React.FormEvent) => {
@@ -114,185 +134,197 @@ export default function NoraCopilot({ isOpen, onClose }: NoraCopilotProps) {
     }
   };
 
-  if (!isOpen) return null;
+  if (!isPanel && !isOpen) return null;
 
+  const copilotBody = (
+    <>
+      {/* Header del Copilot */}
+      <div className="px-4 py-3.5 border-b border-sky-900/70 bg-[#050d1e]/95 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="relative shrink-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-[#5B21B6] via-[#2563EB] to-[#06B6D4] text-white shadow-lg shadow-[#5B21B6]/30">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#050d1e]" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-sm text-white tracking-tight truncate">Copilot Nora</span>
+              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-950 text-indigo-200 border border-indigo-700/60 uppercase shrink-0">
+                NOC AI
+              </span>
+            </div>
+            <span className="block text-[10px] text-slate-400 font-medium truncate">
+              Órdenes, diagnóstico FTTH & soporte
+            </span>
+          </div>
+        </div>
+
+        {!isPanel && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0"
+            title="Cerrar Copilot Nora (Esc)"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
+      </div>
+
+      {/* Accesos Rápidos de Operación */}
+      <div className="p-3 bg-[#040a17]/80 border-b border-sky-900/50 shrink-0">
+        <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+          Acciones rápidas
+        </span>
+        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+          <button
+            type="button"
+            onClick={() => handleQuickQuestion("Diagnosticá el estado de la caja NAP-04 y qué cuadrilla enviar.")}
+            className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-sky-900/60 hover:border-cyan-500/50 text-left text-slate-200 transition flex items-center gap-1.5 min-w-0"
+          >
+            <Radio className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+            <span className="truncate font-semibold">Diagnóstico NAP</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleQuickQuestion("Resumí los tickets de prioridad alta abiertos en ISPCube.")}
+            className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-sky-900/60 hover:border-rose-500/50 text-left text-slate-200 transition flex items-center gap-1.5 min-w-0"
+          >
+            <ShieldAlert className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+            <span className="truncate font-semibold">Tickets Alta</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleQuickQuestion("¿Qué órdenes activas tienen asignadas Cuadrilla 1 y Cuadrilla 2?")}
+            className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-sky-900/60 hover:border-amber-500/50 text-left text-slate-200 transition flex items-center gap-1.5 min-w-0"
+          >
+            <FileText className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+            <span className="truncate font-semibold">Cuadrillas Hoy</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleQuickQuestion("¿Cómo vinculo los canales WhatsApp de Caralita y Nora por QR?")}
+            className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-sky-900/60 hover:border-emerald-500/50 text-left text-slate-200 transition flex items-center gap-1.5 min-w-0"
+          >
+            <QrCode className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate font-semibold">Guía QR WA</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Historial de Mensajes */}
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs min-h-0">
+        {messages.map((m, idx) => {
+          const isUser = m.role === "user";
+          return (
+            <div
+              key={idx}
+              className={`flex gap-2 max-w-[92%] ${isUser ? "ml-auto flex-row-reverse" : "mr-auto"}`}
+            >
+              <div
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                  isUser
+                    ? "bg-gradient-to-tr from-cyan-600 to-blue-600 text-white"
+                    : "bg-gradient-to-tr from-[#5B21B6] to-[#2563EB] text-white shadow-sm"
+                }`}
+              >
+                {isUser ? <User className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
+              </div>
+
+              <div
+                className={`rounded-2xl px-3 py-2.5 leading-relaxed shadow-sm break-words min-w-0 ${
+                  isUser
+                    ? "bg-gradient-to-r from-cyan-600 to-blue-600 text-white rounded-tr-none"
+                    : "bg-[#0a1833] border border-sky-900/60 text-slate-200 rounded-tl-none whitespace-pre-wrap"
+                }`}
+              >
+                {cleanMessageText(m.content)}
+              </div>
+            </div>
+          );
+        })}
+
+        {isLoading && (
+          <div className="flex gap-2 max-w-[88%] mr-auto items-center">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white animate-spin">
+              <Sparkles className="h-3.5 w-3.5" />
+            </div>
+            <div className="rounded-2xl bg-[#0a1833] border border-sky-900/60 px-3 py-2 text-xs text-slate-300 rounded-tl-none flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
+              <span>Nora analizando estado del NOC...</span>
+            </div>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-rose-400 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Input Bar */}
+      <div className="p-3 bg-[#050d1e] border-t border-sky-900/60 shrink-0 space-y-2">
+        <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Escribí una orden o consulta para Nora..."
+            className="flex-1 min-w-0 rounded-xl border border-sky-900/80 bg-[#040a17] px-3 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 transition"
+          />
+          <button
+            type="submit"
+            disabled={!input.trim() || isLoading}
+            className="p-2.5 rounded-xl bg-gradient-to-r from-[#5B21B6] via-[#2563EB] to-[#06B6D4] hover:opacity-90 disabled:opacity-40 text-white shadow-md shadow-[#5B21B6]/30 transition shrink-0"
+            title="Enviar a Copilot Nora"
+          >
+            <Send className="h-4 w-4" />
+          </button>
+        </form>
+
+        <div className="text-center text-[10px] text-slate-500 truncate pt-1 border-t border-slate-900/80">
+          Nexora One · WhatsApp{" "}
+          <a
+            href="https://wa.me/5491131717941"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-cyan-400 text-slate-400 font-mono"
+          >
+            +54 9 11 3171-7941
+          </a>
+        </div>
+      </div>
+    </>
+  );
+
+  // Modo Panel Lateral Fijo integrado en /noc (escritorio lg+)
+  if (isPanel) {
+    return (
+      <aside
+        aria-label="Panel lateral Copilot Nora"
+        className="w-full min-w-0 rounded-2xl border border-indigo-500/30 bg-[#071226]/95 shadow-2xl shadow-black/40 backdrop-blur-xl flex flex-col h-[calc(100vh-100px)] max-h-[860px] sticky top-[80px] overflow-hidden"
+      >
+        {copilotBody}
+      </aside>
+    );
+  }
+
+  // Modo Cajón Deslizante (móvil, tablet o botón de barra superior)
   return (
     <div className="fixed inset-0 z-50 overflow-hidden select-none animate-in fade-in duration-200">
-      {/* Backdrop Translúcido Oscuro */}
       <div
         onClick={onClose}
         className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
       />
-
-      {/* Drawer Deslizante Lateral Derecho */}
-      <div className="absolute inset-y-0 right-0 w-full sm:w-[460px] bg-slate-900/95 border-l border-slate-800 shadow-2xl backdrop-blur-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300">
-        {/* Header del Copilot */}
-        <div className="h-16 px-5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-cyan-500 text-white shadow-lg shadow-indigo-500/25">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-slate-950" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-sm text-white tracking-tight">Nora Copilot</span>
-                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800/60 uppercase">
-                  NOC Core
-                </span>
-              </div>
-              <span className="block text-[10px] text-slate-400 font-medium">
-                Asistente Interno de Operaciones & Cuadrillas
-              </span>
-            </div>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
-            title="Cerrar Nora Copilot (Esc)"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Guía Rápida / Chips de Manual Operativo */}
-        <div className="p-3 bg-slate-950/40 border-b border-slate-800/80 shrink-0">
-          <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-            Comandos y Funciones Rápidas:
-          </span>
-          <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-            <button
-              onClick={() => handleQuickQuestion("¿Cómo funciona y qué muestra el Radar de Cuadrillas en vivo?")}
-              className="p-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 hover:border-cyan-500/40 text-left text-slate-300 transition flex items-center gap-2 group"
-            >
-              <Radio className="h-3.5 w-3.5 text-cyan-400 shrink-0 group-hover:scale-110 transition-transform" />
-              <span className="truncate">1. Radar Cuadrillas</span>
-            </button>
-            <button
-              onClick={() => handleQuickQuestion("¿Cómo se utiliza el QR de Acceso Seguro para la Cuadrilla 1?")}
-              className="p-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 hover:border-rose-500/40 text-left text-slate-300 transition flex items-center gap-2 group"
-            >
-              <ShieldAlert className="h-3.5 w-3.5 text-rose-400 shrink-0 group-hover:scale-110 transition-transform" />
-              <span className="truncate">2. QR Cuadrilla 1</span>
-            </button>
-            <button
-              onClick={() => handleQuickQuestion("¿Cómo se realiza el entrenamiento de Caralita subiendo manuales y PDFs técnicos?")}
-              className="p-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 hover:border-purple-500/40 text-left text-slate-300 transition flex items-center gap-2 group"
-            >
-              <FileText className="h-3.5 w-3.5 text-purple-400 shrink-0 group-hover:scale-110 transition-transform" />
-              <span className="truncate">3. Entrenamiento IA</span>
-            </button>
-            <button
-              onClick={() => handleQuickQuestion("¿Dónde y cómo se comparte el código QR del Portal Público para clientes?")}
-              className="p-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 hover:border-emerald-500/40 text-left text-slate-300 transition flex items-center gap-2 group"
-            >
-              <QrCode className="h-3.5 w-3.5 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
-              <span className="truncate">4. QR Portal Público</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Historial de Mensajes del Copilot */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs">
-          {messages.map((m, idx) => {
-            const isUser = m.role === "user";
-            return (
-              <div
-                key={idx}
-                className={`flex gap-2.5 max-w-[90%] ${
-                  isUser ? "ml-auto flex-row-reverse" : "mr-auto"
-                }`}
-              >
-                <div
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
-                    isUser
-                      ? "bg-gradient-to-tr from-cyan-600 to-blue-600 text-white"
-                      : "bg-gradient-to-tr from-indigo-600 to-purple-600 text-white shadow-sm"
-                  }`}
-                >
-                  {isUser ? <User className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-                </div>
-
-                <div
-                  className={`rounded-2xl p-3 leading-relaxed shadow-sm ${
-                    isUser
-                      ? "bg-gradient-to-r from-cyan-600 to-blue-600 text-white rounded-tr-none"
-                      : "bg-slate-800/90 border border-slate-700/70 text-slate-200 rounded-tl-none whitespace-pre-wrap"
-                  }`}
-                >
-                  {cleanMessageText(m.content)}
-                </div>
-              </div>
-            );
-          })}
-
-          {isLoading && (
-            <div className="flex gap-2.5 max-w-[85%] mr-auto items-center">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white animate-spin">
-                <Sparkles className="h-3.5 w-3.5" />
-              </div>
-              <div className="rounded-2xl bg-slate-800/90 border border-slate-700/70 px-3.5 py-2 text-xs text-slate-400 rounded-tl-none flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                <span>Nora consultando manual operativo del NOC...</span>
-              </div>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-rose-400 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          <div ref={messagesEndRef} />
-        </div>
-
-        {/* Input Bar del Copilot */}
-        <div className="p-3 bg-slate-950 border-t border-slate-800 shrink-0 space-y-2">
-          <form onSubmit={handleSendMessage} className="flex items-center gap-2">
-            <input
-              ref={inputRef}
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Pregúntale a Nora sobre procedimientos del NOC..."
-              className="flex-1 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 transition"
-            />
-            <button
-              type="submit"
-              disabled={!input.trim() || isLoading}
-              className="p-2.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 hover:opacity-90 disabled:opacity-40 text-white shadow-md shadow-indigo-500/25 transition"
-              title="Consultar Copilot"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
-
-          {/* Firma Oficial Nexora One */}
-          <div className="text-center text-[10px] text-zinc-500 truncate pt-1 border-t border-slate-900">
-            Desarrollado por: <strong className="text-zinc-400">Nexora One</strong> | WhatsApp:{" "}
-            <a
-              href="https://wa.me/5491131717941"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-cyan-400 text-zinc-400 font-mono"
-            >
-              +54 9 11 3171-7941
-            </a>{" "}
-            | Email:{" "}
-            <a
-              href="mailto:nexoraone@nexativanews.com.ar"
-              className="hover:text-cyan-400 text-zinc-400 font-mono"
-            >
-              nexoraone@nexativanews.com.ar
-            </a>
-          </div>
-        </div>
+      <div className="absolute inset-y-0 right-0 w-full sm:w-[430px] bg-[#071226]/98 border-l border-sky-900/70 shadow-2xl backdrop-blur-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300">
+        {copilotBody}
       </div>
     </div>
   );
 }
-
