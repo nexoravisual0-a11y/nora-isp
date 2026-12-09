@@ -3,34 +3,77 @@ import { cookies } from "next/headers";
 import {
   NOC_COOKIE_NAME,
   NOC_SESSION_MAX_AGE_SECONDS,
+  type NocSessionUser,
   createNocSessionToken,
-  isNocSessionTokenValid,
+  isDemoPinEnabled,
+  parseNocSessionToken,
   verifyNocAccessKey,
 } from "@/lib/noc-auth";
+import { authenticateNocUser } from "@/lib/noc-users-store";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const cookieStore = await cookies();
   const current = cookieStore.get(NOC_COOKIE_NAME)?.value;
+  const user = parseNocSessionToken(current);
+
   return NextResponse.json({
-    authenticated: isNocSessionTokenValid(current),
+    authenticated: Boolean(user),
+    user,
+    demoPinEnabled: isDemoPinEnabled(),
   });
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const rawKey = typeof body?.token === "string" ? body.token : typeof body?.key === "string" ? body.key : "";
+    const rawUsername = typeof body?.username === "string" ? body.username.trim() : "";
+    const rawPassword = typeof body?.password === "string" ? body.password : "";
+    const rawKey =
+      typeof body?.token === "string"
+        ? body.token
+        : typeof body?.key === "string"
+        ? body.key
+        : "";
 
-    if (!verifyNocAccessKey(rawKey)) {
+    let sessionUser: NocSessionUser | null = null;
+
+    if (rawUsername || rawPassword) {
+      const authResult = await authenticateNocUser(rawUsername, rawPassword);
+      if (!authResult.ok) {
+        return NextResponse.json(
+          { ok: false, error: authResult.error },
+          { status: 401 }
+        );
+      }
+      sessionUser = authResult.user;
+    } else if (rawKey.trim()) {
+      if (!verifyNocAccessKey(rawKey)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Llave maestra inválida. Ingresá con tu usuario asignado o verificá el PIN con el administrador de CARALE.",
+          },
+          { status: 401 }
+        );
+      }
+      sessionUser = {
+        id: null,
+        username: "admin.maestro",
+        fullName: "Administrador CARALE",
+        role: "admin",
+        authType: "master_key",
+      };
+    } else {
       return NextResponse.json(
-        { ok: false, error: "Llave de acceso inválida. Verificá tu TENANT_TOKEN con el administrador de CARALE." },
-        { status: 401 }
+        { ok: false, error: "Ingresá tu usuario y contraseña o una llave maestra válida." },
+        { status: 400 }
       );
     }
 
-    const sessionToken = createNocSessionToken();
+    const sessionToken = createNocSessionToken(sessionUser);
     const cookieStore = await cookies();
     cookieStore.set(NOC_COOKIE_NAME, sessionToken, {
       httpOnly: true,
@@ -40,9 +83,13 @@ export async function POST(req: NextRequest) {
       maxAge: NOC_SESSION_MAX_AGE_SECONDS,
     });
 
-    return NextResponse.json({ ok: true }, { status: 200 });
-  } catch {
-    return NextResponse.json({ ok: false, error: "Error procesando la solicitud de acceso." }, { status: 400 });
+    return NextResponse.json({ ok: true, user: sessionUser }, { status: 200 });
+  } catch (err) {
+    console.error("[NOC Auth POST] Error:", err);
+    return NextResponse.json(
+      { ok: false, error: "No pudimos procesar el ingreso en este momento." },
+      { status: 500 }
+    );
   }
 }
 

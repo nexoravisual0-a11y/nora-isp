@@ -1,38 +1,62 @@
 "use client";
 
 import React, { useState } from "react";
-import { ShieldCheck, KeyRound, Lock, Loader2, AlertCircle, ArrowRight } from "lucide-react";
+import {
+  ShieldCheck,
+  KeyRound,
+  Lock,
+  Loader2,
+  AlertCircle,
+  ArrowRight,
+  User,
+  Eye,
+  EyeOff,
+} from "lucide-react";
 import { CaraleLogo } from "@/components/ui/CaraleLogo";
 
 export default function NocAccessGate() {
+  const [mode, setMode] = useState<"user" | "master_key">("user");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [token, setToken] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const canSubmit =
+    mode === "user"
+      ? username.trim().length > 0 && password.length > 0
+      : token.trim().length > 0;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token.trim() || isSubmitting) return;
+    if (!canSubmit || isSubmitting) return;
 
     setIsSubmitting(true);
     setError(null);
     try {
+      const payload =
+        mode === "user"
+          ? { username: username.trim(), password }
+          : { token: token.trim() };
+
       const res = await fetch("/api/noc/auth", {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: token.trim() }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
-        setError(data?.error || "Llave de acceso incorrecta.");
+        setError(data?.error || "Credenciales inválidas.");
         setIsSubmitting(false);
         return;
       }
       // Recarga completa para que el Server Component layout lea de inmediato la cookie HttpOnly
       window.location.replace("/noc");
     } catch {
-      setError("No pudimos validar la llave en este momento. Reintentá nuevamente.");
+      setError("No pudimos validar tus credenciales en este momento. Reintentá nuevamente.");
       setIsSubmitting(false);
     }
   };
@@ -62,36 +86,125 @@ export default function NocAccessGate() {
           </span>
         </div>
 
-        <div className="mt-6 space-y-2">
+        {/* Selector de modo de acceso */}
+        <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-800 bg-[#040a17] p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("user");
+              setError(null);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition ${
+              mode === "user"
+                ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/35 shadow-sm"
+                : "text-slate-400 hover:text-slate-200 border border-transparent"
+            }`}
+          >
+            <User className="h-3.5 w-3.5" />
+            <span>Usuario NOC</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("master_key");
+              setError(null);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold transition ${
+              mode === "master_key"
+                ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/35 shadow-sm"
+                : "text-slate-400 hover:text-slate-200 border border-transparent"
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>Llave Maestra / PIN</span>
+          </button>
+        </div>
+
+        <div className="mt-5 space-y-1.5">
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-cyan-400" />
-            <span>Validación de Personal Autorizado</span>
+            <span>
+              {mode === "user" ? "Ingreso de Personal Autorizado" : "Acceso Administrativo de Respaldo"}
+            </span>
           </h2>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Ingresá la llave interna operativa (<code className="text-cyan-300 font-mono">TENANT_TOKEN</code>) para
-            desbloquear el tablero NOC, la Mesa de Entrada y la sincronización con ISPCube.
+            {mode === "user"
+              ? "Ingresá con el usuario y contraseña asignados por el administrador de CARALE."
+              : "Usá la llave operativa interna o el PIN temporal para administrar el NOC y crear cuentas individuales."}
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="noc-token" className="block text-xs font-semibold text-slate-300">
-              Llave de Acceso Operativo
-            </label>
-            <div className="relative">
-              <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                id="noc-token"
-                type="password"
-                autoComplete="current-password"
-                autoFocus
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="Ingresá tu llave interna del NOC..."
-                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-700/90 bg-[#040a17] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition"
-              />
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {mode === "user" ? (
+            <>
+              <div className="space-y-1.5">
+                <label htmlFor="noc-username" className="block text-xs font-semibold text-slate-300">
+                  Usuario
+                </label>
+                <div className="relative">
+                  <User className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="noc-username"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    autoFocus
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="ej. lucas.noc"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-700/90 bg-[#040a17] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="noc-password" className="block text-xs font-semibold text-slate-300">
+                  Contraseña
+                </label>
+                <div className="relative">
+                  <Lock className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="noc-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Ingresá tu contraseña..."
+                    className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-700/90 bg-[#040a17] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1"
+                    tabIndex={-1}
+                    aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-1.5">
+              <label htmlFor="noc-token" className="block text-xs font-semibold text-slate-300">
+                Llave Maestra o PIN Operativo
+              </label>
+              <div className="relative">
+                <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  id="noc-token"
+                  type="password"
+                  autoComplete="current-password"
+                  autoFocus
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="Ingresá tu llave interna o PIN..."
+                  className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-700/90 bg-[#040a17] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {error && (
             <div className="rounded-xl border border-rose-500/35 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200 flex items-start gap-2">
@@ -102,7 +215,7 @@ export default function NocAccessGate() {
 
           <button
             type="submit"
-            disabled={!token.trim() || isSubmitting}
+            disabled={!canSubmit || isSubmitting}
             className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 transition"
           >
             {isSubmitting ? (

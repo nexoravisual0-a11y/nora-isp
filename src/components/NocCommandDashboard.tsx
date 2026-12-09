@@ -33,11 +33,13 @@ import {
   Sparkles,
   Server,
   Gauge,
+  UserCog,
 } from "lucide-react";
 import { CaraleLogo } from "@/components/ui/CaraleLogo";
 import WhatsAppAgentQrModal from "@/components/WhatsAppAgentQrModal";
 import WhatsAppInboxModal from "@/components/WhatsAppInboxModal";
 import AdminCommercialPlansModal from "@/components/AdminCommercialPlansModal";
+import NocUsersModal, { type NocSessionUserClient } from "@/components/NocUsersModal";
 import NoraCopilot from "@/components/NoraCopilot";
 
 export interface NocNodeItem {
@@ -150,6 +152,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
   const [qrHighlight, setQrHighlight] = useState<"public" | "tech" | null>(null);
   const [showInboxModal, setShowInboxModal] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
+  const [showUsersModal, setShowUsersModal] = useState(false);
+  const [currentUser, setCurrentUser] = useState<NocSessionUserClient | null>(null);
   const [showCopilot, setShowCopilot] = useState(false);
   const [copilotPrompt, setCopilotPrompt] = useState<string | null>(null);
   const [showConfigMenu, setShowConfigMenu] = useState(false);
@@ -185,6 +189,15 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
 
   useEffect(() => {
     let active = true;
+
+    fetch("/api/noc/auth", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.user) {
+          setCurrentUser(data.user as NocSessionUserClient);
+        }
+      })
+      .catch(() => {});
 
     async function pollLiveStatus() {
       try {
@@ -433,6 +446,17 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                     type="button"
                     onClick={() => {
                       setShowConfigMenu(false);
+                      setShowUsersModal(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 hover:bg-sky-900/60 transition text-left"
+                  >
+                    <UserCog className="h-4 w-4 text-cyan-400" />
+                    <span>Usuarios y Accesos</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowConfigMenu(false);
                       setShowPlansModal(true);
                     }}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 hover:bg-sky-900/60 transition text-left"
@@ -508,6 +532,21 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
               <span className="md:hidden">QR WA</span>
             </button>
 
+            {/* Botón directo de gestión de Usuarios del NOC */}
+            <button
+              type="button"
+              onClick={() => setShowUsersModal(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-sky-800/80 bg-[#08152e] hover:border-cyan-400/50 text-[11px] font-bold text-slate-200 transition whitespace-nowrap"
+              title={
+                currentUser
+                  ? `Usuarios NOC · Conectado como ${currentUser.fullName} (@${currentUser.username})`
+                  : "Asignar y gestionar usuarios del NOC"
+              }
+            >
+              <UserCog className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+              <span className="hidden sm:inline">Usuarios</span>
+            </button>
+
             {/* Botón prominente Copilot Nora (visible en todos los tamaños de pantalla) */}
             <button
               type="button"
@@ -564,6 +603,13 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
           <Link href="/nodos" className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 text-slate-300 text-[11px] font-semibold hover:text-white">
             Nodos NAP
           </Link>
+          <button
+            type="button"
+            onClick={() => setShowUsersModal(true)}
+            className="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-cyan-200 text-[11px] font-semibold"
+          >
+            Usuarios NOC
+          </button>
           <button
             type="button"
             onClick={() => setShowPlansModal(true)}
@@ -1240,6 +1286,12 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
       />
 
       <AdminCommercialPlansModal isOpen={showPlansModal} onClose={() => setShowPlansModal(false)} />
+
+      <NocUsersModal
+        isOpen={showUsersModal}
+        onClose={() => setShowUsersModal(false)}
+        onNotify={showToast}
+      />
 
       {/* Cajón deslizante de Copilot Nora accesible desde la barra superior en cualquier pantalla */}
       <NoraCopilot
