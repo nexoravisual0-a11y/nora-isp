@@ -116,7 +116,7 @@ export default function NocAccessGate() {
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
-            <span>Llave Maestra / PIN</span>
+            <span>PIN / Llave Maestra</span>
           </button>
         </div>
 
@@ -124,13 +124,13 @@ export default function NocAccessGate() {
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-cyan-400" />
             <span>
-              {mode === "user" ? "Ingreso de Personal Autorizado" : "Acceso Administrativo de Respaldo"}
+              {mode === "user" ? "Ingreso de Personal Autorizado" : "Ingreso Directivo / PIN Maestro"}
             </span>
           </h2>
           <p className="text-xs text-slate-400 leading-relaxed">
             {mode === "user"
-              ? "Ingresá con el usuario y contraseña asignados por el administrador de CARALE."
-              : "Usá la llave operativa interna o el PIN temporal para administrar el NOC y crear cuentas individuales."}
+              ? "Ingresá con el usuario y contraseña asignados a tu persona o sector."
+              : "Ingresá con tu clave operativa para acceder al NOC y asignar usuarios a cada persona o sector."}
           </p>
         </div>
 
@@ -152,7 +152,7 @@ export default function NocAccessGate() {
                     autoFocus
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="ej. lucas.noc"
+                    placeholder="ej. administracion, lucas.noc..."
                     className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-700/90 bg-[#040a17] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition"
                   />
                 </div>
@@ -188,7 +188,7 @@ export default function NocAccessGate() {
           ) : (
             <div className="space-y-1.5">
               <label htmlFor="noc-token" className="block text-xs font-semibold text-slate-300">
-                Llave Maestra o PIN Operativo
+                Clave / PIN de Dirección
               </label>
               <div className="relative">
                 <KeyRound className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -199,7 +199,7 @@ export default function NocAccessGate() {
                   autoFocus
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
-                  placeholder="Ingresá tu llave interna o PIN..."
+                  placeholder="Ingresá tu PIN o llave operativa..."
                   className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-700/90 bg-[#040a17] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition"
                 />
               </div>
@@ -232,7 +232,20 @@ export default function NocAccessGate() {
           </button>
         </form>
 
-        <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+        {mode === "user" && (
+          <button
+            type="button"
+            onClick={() => {
+              setMode("master_key");
+              setError(null);
+            }}
+            className="mt-4 w-full text-center text-[11px] font-medium text-sky-300/80 hover:text-cyan-300 transition"
+          >
+            ¿Primer ingreso de Dirección? Ingresá con tu <span className="underline">PIN / Llave Maestra</span> para asignar usuarios
+          </button>
+        )}
+
+        <div className="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
           <span>Sesión cifrada HttpOnly (12 h)</span>
           <span className="font-mono text-slate-400">CARALE · Nora ISP</span>
         </div>

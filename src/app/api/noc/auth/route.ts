@@ -54,21 +54,22 @@ export async function POST(req: NextRequest) {
           {
             ok: false,
             error:
-              "Llave maestra inválida. Ingresá con tu usuario asignado o verificá el PIN con el administrador de CARALE.",
+              "PIN o llave maestra inválida. Ingresá con tu usuario asignado o verificá el PIN con Dirección de CARALE.",
           },
           { status: 401 }
         );
       }
       sessionUser = {
         id: null,
-        username: "admin.maestro",
-        fullName: "Administrador CARALE",
+        username: "direccion.carale",
+        fullName: "Dirección CARALE",
         role: "admin",
+        sector: "Dirección",
         authType: "master_key",
       };
     } else {
       return NextResponse.json(
-        { ok: false, error: "Ingresá tu usuario y contraseña o una llave maestra válida." },
+        { ok: false, error: "Ingresá tu usuario y contraseña o un PIN / llave maestra válida." },
         { status: 400 }
       );
     }

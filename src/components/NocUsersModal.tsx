@@ -6,6 +6,7 @@ import {
   UserPlus,
   Users,
   ShieldCheck,
+  ShieldAlert,
   KeyRound,
   Trash2,
   Loader2,
@@ -16,16 +17,19 @@ import {
   RefreshCw,
   Power,
   Lock,
+  Building2,
 } from "lucide-react";
 
-export type NocUserRole = "admin" | "operador" | "tecnico";
+export type NocUserRole = "superadmin" | "admin" | "operador" | "tecnico";
 
 export interface NocUserItem {
   id: number;
   username: string;
   fullName: string;
   role: NocUserRole;
+  sector: string;
   active: boolean;
+  protected: boolean;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -36,6 +40,7 @@ export interface NocSessionUserClient {
   username: string;
   fullName: string;
   role: NocUserRole;
+  sector?: string;
   authType: "user" | "master_key";
 }
 
@@ -45,13 +50,25 @@ interface NocUsersModalProps {
   onNotify?: (message: string) => void;
 }
 
+const SECTOR_PRESETS = [
+  "Dirección / Gerencia",
+  "NOC / Monitoreo",
+  "Administración",
+  "Atención al Cliente",
+  "Cuadrillas / Calle",
+  "Soporte Técnico",
+  "Ventas / Altas",
+];
+
 const ROLE_LABELS: Record<NocUserRole, string> = {
+  superadmin: "Super Admin",
   admin: "Administrador",
   operador: "Operador NOC",
   tecnico: "Técnico",
 };
 
 const ROLE_STYLES: Record<NocUserRole, string> = {
+  superadmin: "bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-400/40",
   admin: "bg-violet-500/15 text-violet-200 border-violet-400/35",
   operador: "bg-cyan-500/15 text-cyan-200 border-cyan-400/35",
   tecnico: "bg-amber-500/15 text-amber-200 border-amber-400/35",
@@ -81,6 +98,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
 
   // Formulario de creación
   const [fullName, setFullName] = useState("");
+  const [sector, setSector] = useState("NOC / Monitoreo");
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<NocUserRole>("operador");
   const [password, setPassword] = useState("");
@@ -93,7 +111,8 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
   const [resetPasswordValue, setResetPasswordValue] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
-  const isAdmin = currentUser?.role === "admin";
+  const isSuperAdmin = currentUser?.role === "superadmin";
+  const isAdmin = currentUser?.role === "admin" || isSuperAdmin;
 
   const flashSuccess = (msg: string) => {
     setSuccessMsg(msg);
@@ -153,6 +172,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: fullName.trim(),
+          sector: sector.trim() || "Operaciones NOC",
           username: username.trim().toLowerCase(),
           role,
           password,
@@ -169,7 +189,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
       setUsername("");
       setRole("operador");
       setPassword("");
-      flashSuccess(`Usuario @${data.user.username} creado correctamente.`);
+      flashSuccess(`Acceso @${data.user.username} (${data.user.sector}) creado correctamente.`);
     } catch {
       setError("Error de red al crear el usuario.");
     } finally {
@@ -179,7 +199,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
 
   const handleUpdateUser = async (
     userId: number,
-    patch: { role?: NocUserRole; active?: boolean; password?: string },
+    patch: { role?: NocUserRole; sector?: string; active?: boolean; password?: string },
     successLabel: string
   ) => {
     if (!isAdmin) return;
@@ -249,7 +269,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="Gestión de Usuarios del NOC"
+      aria-label="Gestión de Usuarios y Sectores del NOC"
     >
       <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-3xl border border-sky-500/30 bg-[#071226] text-slate-100 shadow-2xl shadow-black/80">
         {/* Cabecera */}
@@ -260,10 +280,10 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
-                Usuarios del NOC — Gestión de Accesos
+                Usuarios y Sectores del NOC
               </h2>
               <p className="text-xs text-slate-400">
-                Asigná usuarios individuales con contraseña y rol para el equipo de CARALE.
+                Asigná accesos individuales por persona o por sector de CARALE con su contraseña y rol.
               </p>
             </div>
           </div>
@@ -297,13 +317,13 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
               <span>
                 Conectado como{" "}
                 <strong className="text-white">{currentUser?.fullName || "Personal NOC"}</strong>{" "}
-                <span className="font-mono text-cyan-300">@{currentUser?.username || "admin"}</span>
+                <span className="font-mono text-cyan-300">@{currentUser?.username || "direccion.carale"}</span>
               </span>
             </div>
             {demoPinEnabled && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-400/30 text-amber-200 text-[11px] font-semibold">
                 <Lock className="h-3 w-3 shrink-0" />
-                PIN de respaldo 1111 activo (desactivable con NOC_DISABLE_DEMO_PIN=true)
+                PIN 1111 activo para Dirección (luego desactivable)
               </span>
             )}
           </div>
@@ -323,7 +343,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
             </div>
           )}
 
-          {/* Formulario para asignar nuevo usuario (solo admin) */}
+          {/* Formulario para asignar nuevo usuario / sector (admin o superadmin) */}
           {isAdmin ? (
             <form
               onSubmit={handleCreateUser}
@@ -332,7 +352,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <UserPlus className="h-4 w-4 text-cyan-400" />
-                  <span>Asignar Nuevo Usuario</span>
+                  <span>Asignar Acceso a Persona o Sector</span>
                 </h3>
                 <button
                   type="button"
@@ -343,17 +363,34 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-300">Nombre y Apellido</label>
+                  <label className="block text-[11px] font-semibold text-slate-300">Persona o Nombre</label>
                   <input
                     type="text"
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Ej. Lucas Gómez"
+                    placeholder="Ej. Lucas / Adm. Central"
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-700/90 bg-[#040a17] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
                   />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold text-slate-300">Sector / Área</label>
+                  <input
+                    type="text"
+                    list="carale-sector-presets"
+                    value={sector}
+                    onChange={(e) => setSector(e.target.value)}
+                    placeholder="Ej. Administración"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-700/90 bg-[#040a17] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                  />
+                  <datalist id="carale-sector-presets">
+                    {SECTOR_PRESETS.map((preset) => (
+                      <option key={preset} value={preset} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div className="space-y-1">
@@ -363,13 +400,13 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))}
-                    placeholder="ej. lucas.noc"
+                    placeholder="ej. administracion"
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-700/90 bg-[#040a17] text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-300">Rol operativo</label>
+                  <label className="block text-[11px] font-semibold text-slate-300">Rol / Permiso</label>
                   <select
                     value={role}
                     onChange={(e) => setRole(e.target.value as NocUserRole)}
@@ -382,7 +419,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-semibold text-slate-300">Contraseña inicial</label>
+                  <label className="block text-[11px] font-semibold text-slate-300">Contraseña</label>
                   <div className="relative">
                     <input
                       type={showNewPassword ? "text" : "password"}
@@ -407,8 +444,8 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <p className="text-[11px] text-slate-400">
-                  Los <strong>Administradores</strong> pueden crear y suspender cuentas. Operadores y Técnicos ingresan
-                  directamente a la consola.
+                  Podés crear una cuenta por persona (ej. <code className="text-cyan-300">lucas.noc</code>) o por sector
+                  (ej. <code className="text-cyan-300">administracion</code>, <code className="text-cyan-300">cuadrilla1</code>).
                 </p>
                 <button
                   type="submit"
@@ -423,7 +460,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                   ) : (
                     <>
                       <UserPlus className="h-3.5 w-3.5" />
-                      <span>Crear Usuario</span>
+                      <span>Crear Acceso</span>
                     </>
                   )}
                 </button>
@@ -434,7 +471,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
               <Lock className="h-4 w-4 text-amber-400 shrink-0" />
               <span>
                 Tu cuenta tiene rol <strong>{currentUser ? ROLE_LABELS[currentUser.role] : "Operador"}</strong>. Solo
-                los administradores pueden asignar o modificar usuarios.
+                Dirección / Administradores pueden asignar o modificar accesos.
               </span>
             </div>
           )}
@@ -442,9 +479,7 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
           {/* Lista de usuarios registrados */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">
-                Usuarios Asignados ({users.length})
-              </h3>
+              <h3 className="text-sm font-bold text-white">Accesos Registrados ({users.length})</h3>
             </div>
 
             {isLoading && users.length === 0 ? (
@@ -452,24 +487,20 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                 <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
                 <span>Cargando usuarios del NOC...</span>
               </div>
-            ) : users.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-sky-800/70 bg-[#040a17]/60 p-8 text-center space-y-1.5">
-                <p className="text-sm font-bold text-slate-200">Todavía no hay usuarios individuales creados</p>
-                <p className="text-xs text-slate-400">
-                  Usá el formulario de arriba para crear el primer Administrador de CARALE y los usuarios del equipo.
-                </p>
-              </div>
             ) : (
               <div className="space-y-2.5">
                 {users.map((u) => {
                   const isSelf = currentUser?.id !== null && currentUser?.id === u.id;
                   const isBusy = busyUserId === u.id;
+                  const canEditRow = isAdmin && (!u.protected || isSuperAdmin);
 
                   return (
                     <div
                       key={u.id}
                       className={`rounded-2xl border p-3.5 sm:p-4 transition ${
-                        u.active
+                        u.protected
+                          ? "border-fuchsia-500/35 bg-[#120b24]/70"
+                          : u.active
                           ? "border-sky-900/70 bg-[#040a17]/85"
                           : "border-slate-800/80 bg-[#040a17]/45 opacity-75"
                       }`}
@@ -484,6 +515,10 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                               className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${ROLE_STYLES[u.role]}`}
                             >
                               {ROLE_LABELS[u.role]}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800/90 text-slate-200 border border-slate-700">
+                              <Building2 className="h-2.5 w-2.5 text-sky-400" />
+                              {u.sector || "Operaciones NOC"}
                             </span>
                             <span
                               className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
@@ -505,26 +540,33 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                           </p>
                         </div>
 
-                        {/* Controles (solo admin) */}
-                        {isAdmin && (
+                        {/* Controles */}
+                        {u.protected && !isSuperAdmin ? (
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-fuchsia-500/30 bg-fuchsia-950/30 text-[11px] font-semibold text-fuchsia-200 shrink-0">
+                            <ShieldAlert className="h-3.5 w-3.5 text-fuchsia-300" />
+                            <span>Soporte técnico protegido</span>
+                          </div>
+                        ) : canEditRow ? (
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <select
-                              aria-label={`Rol de ${u.username}`}
-                              value={u.role}
-                              disabled={isBusy || isSelf}
-                              onChange={(e) =>
-                                void handleUpdateUser(
-                                  u.id,
-                                  { role: e.target.value as NocUserRole },
-                                  `Rol de @${u.username} actualizado.`
-                                )
-                              }
-                              className="px-2.5 py-1.5 rounded-xl border border-slate-700 bg-[#08152e] text-[11px] font-semibold text-slate-200 disabled:opacity-50 focus:outline-none focus:border-cyan-400"
-                            >
-                              <option value="admin">Administrador</option>
-                              <option value="operador">Operador NOC</option>
-                              <option value="tecnico">Técnico</option>
-                            </select>
+                            {!u.protected && (
+                              <select
+                                aria-label={`Rol de ${u.username}`}
+                                value={u.role}
+                                disabled={isBusy || isSelf}
+                                onChange={(e) =>
+                                  void handleUpdateUser(
+                                    u.id,
+                                    { role: e.target.value as NocUserRole },
+                                    `Rol de @${u.username} actualizado.`
+                                  )
+                                }
+                                className="px-2.5 py-1.5 rounded-xl border border-slate-700 bg-[#08152e] text-[11px] font-semibold text-slate-200 disabled:opacity-50 focus:outline-none focus:border-cyan-400"
+                              >
+                                <option value="admin">Administrador</option>
+                                <option value="operador">Operador NOC</option>
+                                <option value="tecnico">Técnico</option>
+                              </select>
+                            )}
 
                             <button
                               type="button"
@@ -539,63 +581,67 @@ export default function NocUsersModal({ isOpen, onClose, onNotify }: NocUsersMod
                               <span>Clave</span>
                             </button>
 
-                            <button
-                              type="button"
-                              disabled={isBusy || isSelf}
-                              onClick={() =>
-                                void handleUpdateUser(
-                                  u.id,
-                                  { active: !u.active },
-                                  u.active
-                                    ? `Usuario @${u.username} suspendido.`
-                                    : `Usuario @${u.username} reactivado.`
-                                )
-                              }
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition disabled:opacity-40 ${
-                                u.active
-                                  ? "border-amber-500/35 bg-amber-950/30 hover:bg-amber-900/40 text-amber-200"
-                                  : "border-emerald-500/35 bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-200"
-                              }`}
-                            >
-                              <Power className="h-3.5 w-3.5" />
-                              <span>{u.active ? "Suspender" : "Activar"}</span>
-                            </button>
+                            {!u.protected && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy || isSelf}
+                                  onClick={() =>
+                                    void handleUpdateUser(
+                                      u.id,
+                                      { active: !u.active },
+                                      u.active
+                                        ? `Usuario @${u.username} suspendido.`
+                                        : `Usuario @${u.username} reactivado.`
+                                    )
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition disabled:opacity-40 ${
+                                    u.active
+                                      ? "border-amber-500/35 bg-amber-950/30 hover:bg-amber-900/40 text-amber-200"
+                                      : "border-emerald-500/35 bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-200"
+                                  }`}
+                                >
+                                  <Power className="h-3.5 w-3.5" />
+                                  <span>{u.active ? "Suspender" : "Activar"}</span>
+                                </button>
 
-                            {confirmDeleteId === u.id ? (
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => void handleDeleteUser(u.id, u.username)}
-                                  className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition"
-                                >
-                                  Confirmar
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold"
-                                >
-                                  No
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={isBusy || isSelf}
-                                onClick={() => setConfirmDeleteId(u.id)}
-                                className="p-1.5 rounded-xl border border-rose-500/30 bg-rose-950/25 hover:bg-rose-900/40 text-rose-300 transition disabled:opacity-35"
-                                title={isSelf ? "No podés eliminar tu propio usuario" : "Eliminar usuario"}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                                {confirmDeleteId === u.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => void handleDeleteUser(u.id, u.username)}
+                                      className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition"
+                                    >
+                                      Confirmar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold"
+                                    >
+                                      No
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy || isSelf}
+                                    onClick={() => setConfirmDeleteId(u.id)}
+                                    className="p-1.5 rounded-xl border border-rose-500/30 bg-rose-950/25 hover:bg-rose-900/40 text-rose-300 transition disabled:opacity-35"
+                                    title={isSelf ? "No podés eliminar tu propio usuario" : "Eliminar usuario"}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
-                        )}
+                        ) : null}
                       </div>
 
                       {/* Mini-panel inline para cambiar contraseña */}
-                      {resettingUserId === u.id && isAdmin && (
+                      {resettingUserId === u.id && canEditRow && (
                         <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
                           <input
                             type="text"

@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import {
   NOC_COOKIE_NAME,
   type NocSessionUser,
+  type NocUserRole,
+  isAdminOrSuperAdmin,
   isDemoPinEnabled,
   isValidNocRole,
   parseNocSessionToken,
@@ -36,11 +38,11 @@ async function requireSession(): Promise<
 }
 
 function requireAdmin(user: NocSessionUser): NextResponse | null {
-  if (user.role !== "admin") {
+  if (!isAdminOrSuperAdmin(user.role)) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Solo usuarios con rol Administrador pueden crear o modificar accesos del NOC.",
+        error: "Solo usuarios con rol Administrador o Super Admin pueden gestionar accesos del NOC.",
       },
       { status: 403 }
     );
@@ -80,10 +82,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const username = typeof body?.username === "string" ? body.username : "";
     const fullName = typeof body?.fullName === "string" ? body.fullName : "";
-    const role = isValidNocRole(body?.role) ? body.role : "operador";
+    const sector = typeof body?.sector === "string" ? body.sector : "Operaciones NOC";
+    const role: NocUserRole = isValidNocRole(body?.role) ? body.role : "operador";
     const password = typeof body?.password === "string" ? body.password : "";
 
-    const created = await createNocUser({ username, fullName, role, password });
+    const created = await createNocUser({ username, fullName, role, sector, password }, session.user);
     return NextResponse.json({ ok: true, user: created }, { status: 201 });
   } catch (err) {
     if (err instanceof NocUserValidationError) {
@@ -109,13 +112,15 @@ export async function PATCH(req: NextRequest) {
     const id = Number(body?.id);
     const patch: {
       fullName?: string;
-      role?: "admin" | "operador" | "tecnico";
+      role?: NocUserRole;
+      sector?: string;
       active?: boolean;
       password?: string;
     } = {};
 
     if (typeof body?.fullName === "string") patch.fullName = body.fullName;
     if (typeof body?.role === "string" && isValidNocRole(body.role)) patch.role = body.role;
+    if (typeof body?.sector === "string") patch.sector = body.sector;
     if (typeof body?.active === "boolean") patch.active = body.active;
     if (typeof body?.password === "string" && body.password.length > 0) patch.password = body.password;
 

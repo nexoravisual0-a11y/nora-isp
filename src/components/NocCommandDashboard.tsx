@@ -532,19 +532,19 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
               <span className="md:hidden">QR WA</span>
             </button>
 
-            {/* Botón directo de gestión de Usuarios del NOC */}
+            {/* Botón directo y destacado de gestión de Usuarios del NOC */}
             <button
               type="button"
               onClick={() => setShowUsersModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-sky-800/80 bg-[#08152e] hover:border-cyan-400/50 text-[11px] font-bold text-slate-200 transition whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] font-extrabold text-cyan-100 transition whitespace-nowrap shadow-sm shadow-cyan-500/10"
               title={
                 currentUser
-                  ? `Usuarios NOC · Conectado como ${currentUser.fullName} (@${currentUser.username})`
-                  : "Asignar y gestionar usuarios del NOC"
+                  ? `Usuarios y Sectores · Conectado como ${currentUser.fullName} (@${currentUser.username})`
+                  : "Asignar y gestionar usuarios y sectores del NOC"
               }
             >
-              <UserCog className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
-              <span className="hidden sm:inline">Usuarios</span>
+              <UserCog className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
+              <span>Usuarios</span>
             </button>
 
             {/* Botón prominente Copilot Nora (visible en todos los tamaños de pantalla) */}
@@ -606,9 +606,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
           <button
             type="button"
             onClick={() => setShowUsersModal(true)}
-            className="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-cyan-200 text-[11px] font-semibold"
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/45 text-cyan-100 text-[11px] font-bold hover:bg-cyan-500/30 transition"
           >
-            Usuarios NOC
+            <UserCog className="h-3 w-3 text-cyan-300" />
+            <span>Usuarios y Sectores</span>
           </button>
           <button
             type="button"

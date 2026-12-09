@@ -3,13 +3,16 @@ import crypto from "crypto";
 export const NOC_COOKIE_NAME = "carale_noc_session";
 export const NOC_SESSION_MAX_AGE_SECONDS = 60 * 60 * 12; // 12 horas
 
-export type NocUserRole = "admin" | "operador" | "tecnico";
+export const NEXORA_SUPERADMIN_USERNAME = "nexora";
+
+export type NocUserRole = "superadmin" | "admin" | "operador" | "tecnico";
 
 export interface NocSessionUser {
   id: number | null;
   username: string;
   fullName: string;
   role: NocUserRole;
+  sector: string;
   authType: "user" | "master_key";
 }
 
@@ -18,6 +21,7 @@ interface SignedSessionPayload {
   username: string;
   fullName: string;
   role: NocUserRole;
+  sector: string;
   authType: "user" | "master_key";
   exp: number;
 }
@@ -26,8 +30,12 @@ export function isDemoPinEnabled(): boolean {
   return process.env.NOC_DISABLE_DEMO_PIN !== "true";
 }
 
+export function getNexoraDefaultPassword(): string {
+  return process.env.NEXORA_SUPERADMIN_PASSWORD?.trim() || "nexora2026";
+}
+
 /**
- * Obtiene las llaves maestras válidas para acceso administrativo de respaldo al NOC.
+ * Obtiene las llaves maestras válidas para acceso administrativo inicial/respaldo al NOC.
  * Prioriza NOC_ACCESS_KEY y TENANT_TOKEN; mantiene "1111" salvo que NOC_DISABLE_DEMO_PIN=true.
  */
 function getConfiguredNocKeys(): string[] {
@@ -64,7 +72,16 @@ function createLegacyV1Token(): string {
 }
 
 export function isValidNocRole(value: unknown): value is NocUserRole {
-  return value === "admin" || value === "operador" || value === "tecnico";
+  return value === "superadmin" || value === "admin" || value === "operador" || value === "tecnico";
+}
+
+export function isAdminOrSuperAdmin(role: NocUserRole | undefined | null): boolean {
+  return role === "admin" || role === "superadmin";
+}
+
+export function verifyNexoraEmergencyPassword(candidatePassword: string): boolean {
+  if (!candidatePassword) return false;
+  return safeEqual(candidatePassword, getNexoraDefaultPassword());
 }
 
 export function hashNocPassword(password: string): string {
@@ -90,8 +107,9 @@ export function createNocSessionToken(user?: Partial<NocSessionUser>): string {
   const payload: SignedSessionPayload = {
     sub: typeof user?.id === "number" ? user.id : null,
     username: user?.username || "admin",
-    fullName: user?.fullName || "Administrador CARALE",
+    fullName: user?.fullName || "Dirección CARALE",
     role: isValidNocRole(user?.role) ? user.role : "admin",
+    sector: user?.sector || "Dirección",
     authType: user?.authType === "user" ? "user" : "master_key",
     exp: Math.floor(Date.now() / 1000) + NOC_SESSION_MAX_AGE_SECONDS,
   };
@@ -110,7 +128,7 @@ export function parseNocSessionToken(cookieValue: string | undefined): NocSessio
   const trimmed = cookieValue.trim();
   if (!trimmed) return null;
 
-  // Formato v2 firmado con identidad de usuario y expiración
+  // Formato v2 firmado con identidad de usuario, sector y expiración
   if (trimmed.startsWith("v2.")) {
     const parts = trimmed.split(".");
     if (parts.length !== 3) return null;
@@ -139,6 +157,7 @@ export function parseNocSessionToken(cookieValue: string | undefined): NocSessio
         username: typeof decoded.username === "string" && decoded.username ? decoded.username : "operador",
         fullName: typeof decoded.fullName === "string" && decoded.fullName ? decoded.fullName : "Personal NOC",
         role,
+        sector: typeof decoded.sector === "string" && decoded.sector ? decoded.sector : "Operaciones NOC",
         authType: decoded.authType === "user" ? "user" : "master_key",
       };
     } catch {
@@ -150,9 +169,10 @@ export function parseNocSessionToken(cookieValue: string | undefined): NocSessio
   if (safeEqual(trimmed, createLegacyV1Token())) {
     return {
       id: null,
-      username: "admin",
-      fullName: "Administrador CARALE",
+      username: "direccion.carale",
+      fullName: "Dirección CARALE",
       role: "admin",
+      sector: "Dirección",
       authType: "master_key",
     };
   }
