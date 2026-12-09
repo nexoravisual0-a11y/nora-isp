@@ -75,6 +75,19 @@ process.on("uncaughtException", (err) => {
 // Mapeo de dígitos -> JID original exacto (soporta tanto @s.whatsapp.net como @lid de WhatsApp moderno)
 const lastJidByPhone = new Map<string, string>();
 
+// Deduplicación de IDs procesados para soportar eventos notify y append recientes sin respuestas duplicadas
+const processedMessageIds = new Set<string>();
+function markMessageProcessed(id: string | null | undefined): boolean {
+  if (!id) return true;
+  if (processedMessageIds.has(id)) return false;
+  processedMessageIds.add(id);
+  if (processedMessageIds.size > 500) {
+    const first = processedMessageIds.values().next().value;
+    if (first) processedMessageIds.delete(first);
+  }
+  return true;
+}
+
 let lastCloudPushOk: boolean | null = null;
 let cloudPushInFlight = false;
 
@@ -404,51 +417,73 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
     });
 
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
-      if (type !== "notify") return;
+      const nowSec = Math.floor(Date.now() / 1000);
 
       for (const msg of messages) {
         const remoteJid = msg.key.remoteJid || "";
-        // Reglas estrictas: ignorar propios, grupos (@g.us) y estados (status@broadcast)
+        // Reglas estrictas: ignorar grupos (@g.us), estados (status@broadcast) y canales (@newsletter)
         if (!remoteJid) continue;
-        if (msg.key.fromMe) continue;
         if (remoteJid.endsWith("@g.us")) continue;
-        if (remoteJid === "status@broadcast") continue;
+        if (remoteJid === "status@broadcast" || remoteJid.endsWith("@broadcast") || remoteJid.endsWith("@newsletter")) {
+          continue;
+        }
 
+        const msgTs = Number(msg.messageTimestamp || nowSec);
+        const ageSec = nowSec - msgTs;
         const text = extractMessageText(msg);
+
+        // Log diagnóstico transparente para rastrear mensajes reales en vivo
+        console.log(
+          `📩 [WA-WORKER:${sessionKey}] upsert type=${type} fromMe=${Boolean(msg.key.fromMe)} age=${ageSec}s jid=${remoteJid} text="${text.slice(0, 60)}"`
+        );
+
+        if (msg.key.fromMe) continue;
+        if (type !== "notify" && ageSec > 90) continue;
         if (!text) continue;
 
-        // Soportar tanto @s.whatsapp.net como @lid (usando remoteJidAlt/senderPn si viene presente para identificar teléfono)
+        const externalMessageId = msg.key.id || null;
+        if (!markMessageProcessed(externalMessageId)) continue;
+
+        // Soportar tanto @s.whatsapp.net como @lid (preferir remoteJidAlt/senderPn @s.whatsapp.net para evitar rechazo smax-invalid 479)
         const keyExt = msg.key as typeof msg.key & { remoteJidAlt?: string; senderPn?: string };
-        const preferredPhoneJid =
-          (remoteJid.endsWith("@lid") && (keyExt.remoteJidAlt || keyExt.senderPn)) || remoteJid;
-        const from = extractPhoneFromJid(preferredPhoneJid) || extractPhoneFromJid(remoteJid);
+        const altPnJid =
+          remoteJid.endsWith("@lid") && (keyExt.remoteJidAlt || keyExt.senderPn)
+            ? String(keyExt.remoteJidAlt || keyExt.senderPn)
+            : null;
+        const replyJid =
+          altPnJid && altPnJid.includes("@s.whatsapp.net") ? altPnJid : remoteJid;
+        const from = extractPhoneFromJid(replyJid) || extractPhoneFromJid(remoteJid);
         if (!from) continue;
 
-        // Registrar JID exacto para ambos (teléfono real y dígitos del @lid) de modo que cualquier respuesta saliente funcione
+        // Registrar JID preferido para respuestas salientes
         const fromDigits = from.replace(/\D/g, "");
         if (fromDigits) {
-          lastJidByPhone.set(fromDigits, remoteJid);
+          lastJidByPhone.set(fromDigits, replyJid);
         }
         const lidDigits = extractPhoneFromJid(remoteJid)?.replace(/\D/g, "");
         if (lidDigits) {
-          lastJidByPhone.set(lidDigits, remoteJid);
+          lastJidByPhone.set(lidDigits, replyJid);
         }
 
         const pushName = msg.pushName || null;
-        const externalMessageId = msg.key.id || null;
 
         console.log(
-          `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} [${remoteJid}] (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`
+          `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} [in=${remoteJid} -> reply=${replyJid}] (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`
         );
+
+        // Mostrar indicador "escribiendo..." al cliente mientras Caralita/Nora genera respuesta
+        sock.sendPresenceUpdate("composing", replyJid).catch(() => {});
 
         await forwardInboundToNoraCore({
           session: sessionKey,
           from,
-          remoteJid,
+          remoteJid: replyJid,
           pushName,
           text,
           externalMessageId,
         });
+
+        sock.sendPresenceUpdate("paused", replyJid).catch(() => {});
       }
     });
   } catch (err) {
