@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   X,
@@ -11,6 +11,7 @@ import {
   Bot,
   Wrench,
   Smartphone,
+  AlertCircle,
 } from "lucide-react";
 
 interface AgentSessionInfo {
@@ -34,6 +35,31 @@ interface WhatsAppAgentQrModalProps {
   highlightSession?: "public" | "tech" | null;
 }
 
+const BRIDGE_TIMEOUT_MS = 6000;
+
+function normalizeSessionInfo(raw: Partial<AgentSessionInfo> | null | undefined): AgentSessionInfo {
+  const connected = Boolean(raw?.connected || raw?.status === "connected");
+  return {
+    status: String(raw?.status || (connected ? "connected" : "initializing")),
+    connected,
+    qrDataUrl: typeof raw?.qrDataUrl === "string" ? raw.qrDataUrl : null,
+    phoneNumber: typeof raw?.phoneNumber === "string" ? raw.phoneNumber : null,
+  };
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default function WhatsAppAgentQrModal({
   isOpen,
   onClose,
@@ -41,26 +67,133 @@ export default function WhatsAppAgentQrModal({
 }: WhatsAppAgentQrModalProps) {
   const [statusData, setStatusData] = useState<QrStatusPayload | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [bridgeError, setBridgeError] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
 
-  const fetchQrStatus = useCallback(async () => {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const fetchQrStatus = useCallback(async (isManualRetry = false) => {
+    if (isManualRetry) {
+      setBridgeError(null);
+    }
     setIsRefreshing(true);
+
+    const envBridgeUrl = (process.env.NEXT_PUBLIC_WHATSAPP_BRIDGE_URL || "").trim().replace(/\/+$/, "");
+    const isLocalhost = typeof window !== "undefined" && window.location.hostname === "localhost";
+    const directBridgeBase = envBridgeUrl || (isLocalhost ? "http://localhost:3030" : "");
+
     try {
-      const res = await fetch("/api/bridge/qr-status", { cache: "no-store" });
-      const data: QrStatusPayload = await res.json();
-      setStatusData(data);
-    } catch {
-      // Silencioso: mantener vista limpia de generación segura
+      // 1. Si hay un puente explícito configurado (NEXT_PUBLIC_WHATSAPP_BRIDGE_URL), consultarlo con timeout de 6s
+      if (envBridgeUrl) {
+        try {
+          const directRes = await fetchJsonWithTimeout(`${envBridgeUrl}/status`, BRIDGE_TIMEOUT_MS);
+          if (directRes.ok) {
+            const raw = await directRes.json();
+            if (!isMountedRef.current) return;
+            setStatusData({
+              bridgeOnline: true,
+              sessions: {
+                public: normalizeSessionInfo(raw?.sessions?.public),
+                tech: normalizeSessionInfo(raw?.sessions?.tech),
+              },
+            });
+            setBridgeError(null);
+            return;
+          }
+        } catch {
+          // Continuar al endpoint interno /api/bridge/qr-status como respaldo
+        }
+      }
+
+      // 2. Consultar el estado sincronizado en /api/bridge/qr-status con timeout de 6s
+      const apiRes = await fetchJsonWithTimeout("/api/bridge/qr-status", BRIDGE_TIMEOUT_MS);
+      if (apiRes.ok) {
+        const apiData: QrStatusPayload = await apiRes.json();
+        if (!isMountedRef.current) return;
+        if (apiData?.bridgeOnline) {
+          setStatusData({
+            bridgeOnline: true,
+            sessions: {
+              public: normalizeSessionInfo(apiData?.sessions?.public),
+              tech: normalizeSessionInfo(apiData?.sessions?.tech),
+            },
+          });
+          setBridgeError(null);
+          return;
+        }
+      }
+
+      // 3. Fallback local únicamente cuando window.location.hostname === "localhost" (timeout 6s)
+      if (!envBridgeUrl && directBridgeBase) {
+        const localRes = await fetchJsonWithTimeout(`${directBridgeBase}/status`, BRIDGE_TIMEOUT_MS);
+        if (localRes.ok) {
+          const raw = await localRes.json();
+          if (!isMountedRef.current) return;
+          setStatusData({
+            bridgeOnline: true,
+            sessions: {
+              public: normalizeSessionInfo(raw?.sessions?.public),
+              tech: normalizeSessionInfo(raw?.sessions?.tech),
+            },
+          });
+          setBridgeError(null);
+          return;
+        }
+      }
+
+      // 4. Sin puente disponible o sin respuesta activa: evitar bucle infinito en PREPARANDO
+      if (!isMountedRef.current) return;
+      setStatusData({
+        bridgeOnline: false,
+        sessions: {
+          public: normalizeSessionInfo(null),
+          tech: normalizeSessionInfo(null),
+        },
+      });
+      setBridgeError(
+        directBridgeBase
+          ? "El puente de WhatsApp no respondió en 6 segundos. Verificá que el servicio esté encendido y reintentá."
+          : "El puente de WhatsApp aún no está conectado en este entorno. Iniciá el servicio de vinculación o configurá NEXT_PUBLIC_WHATSAPP_BRIDGE_URL y reintentá."
+      );
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      setStatusData({
+        bridgeOnline: false,
+        sessions: {
+          public: normalizeSessionInfo(null),
+          tech: normalizeSessionInfo(null),
+        },
+      });
+      setBridgeError(
+        isAbort
+          ? "Tiempo de espera agotado (6 s) al consultar el puente de WhatsApp. Tocá Reintentar para volver a conectar."
+          : "No pudimos comunicarnos con el puente de WhatsApp. Verificá que esté activo y tocá Reintentar."
+      );
     } finally {
-      setIsRefreshing(false);
+      if (isMountedRef.current) {
+        setIsRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!isOpen) return;
-    fetchQrStatus();
-    const interval = setInterval(fetchQrStatus, 3000);
-    return () => clearInterval(interval);
+    void fetchQrStatus(true);
   }, [isOpen, fetchQrStatus]);
+
+  useEffect(() => {
+    if (!isOpen || bridgeError) return;
+    const interval = setInterval(() => {
+      void fetchQrStatus(false);
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [isOpen, bridgeError, fetchQrStatus]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -90,6 +223,13 @@ export default function WhatsAppAgentQrModal({
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shrink-0">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
           Listo para vincular
+        </span>
+      );
+    }
+    if (bridgeError) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/40 shrink-0">
+          Sin conexión
         </span>
       );
     }
@@ -142,6 +282,29 @@ export default function WhatsAppAgentQrModal({
       );
     }
 
+    if (bridgeError) {
+      return (
+        <div className="flex flex-col items-center justify-center text-center gap-3.5 py-10 px-5">
+          <div className="h-12 w-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
+            <AlertCircle className="h-6 w-6 text-amber-300" />
+          </div>
+          <p className="text-xs font-bold text-amber-200">Puente WhatsApp no disponible</p>
+          <p className="text-[11px] text-slate-400 max-w-[260px] leading-relaxed">
+            {bridgeError}
+          </p>
+          <button
+            type="button"
+            onClick={() => void fetchQrStatus(true)}
+            disabled={isRefreshing}
+            className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-xs font-bold transition disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+            <span>Reintentar</span>
+          </button>
+        </div>
+      );
+    }
+
     return (
       <div className="flex flex-col items-center justify-center text-center gap-3.5 py-12 px-4">
         <div className="h-12 w-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center">
@@ -181,7 +344,7 @@ export default function WhatsAppAgentQrModal({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={fetchQrStatus}
+              onClick={() => void fetchQrStatus(true)}
               className="p-2 rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-cyan-500/40 transition"
               title="Actualizar"
             >
@@ -232,7 +395,7 @@ export default function WhatsAppAgentQrModal({
                 Línea comercial y soporte clientes
               </span>
               <Link
-                href="/portal"
+                href="/"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 font-semibold text-[11px] transition shrink-0"
