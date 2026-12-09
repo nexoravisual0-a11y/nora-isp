@@ -56,9 +56,22 @@ loadLocalEnvFiles();
 
 const WORKER_PORT = Number(process.env.WA_WORKER_PORT || 3030);
 const NORA_CORE_URL = (process.env.NORA_CORE_URL || "http://localhost:3000").replace(/\/+$/, "");
-const NORA_CLOUD_URL = (process.env.NORA_CLOUD_URL || "https://nora-isp.vercel.app").replace(/\/+$/, "");
+const NORA_CLOUD_URL = (process.env.NORA_CLOUD_URL || "https://www.carale.ar").replace(/\/+$/, "");
 const TENANT_TOKEN = (process.env.TENANT_TOKEN || "carale-dev-token").trim();
 const EDGE_BRIDGE_SECRET = (process.env.EDGE_BRIDGE_SECRET || "").trim();
+
+// Modo seguro de pruebas anti-ban:
+// - WA_PUBLIC_TRIGGER_KEYWORD: palabra seña requerida en sesión pública (default "caralita"; usar "*" o "off" para desactivar en producción)
+// - WA_MAX_REPLIES_PER_MIN: tope duro de respuestas salientes por minuto (default 6)
+const RAW_PUBLIC_TRIGGER = (process.env.WA_PUBLIC_TRIGGER_KEYWORD ?? "caralita").trim().toLowerCase();
+const PUBLIC_TRIGGER_KEYWORD =
+  RAW_PUBLIC_TRIGGER === "*" || RAW_PUBLIC_TRIGGER === "off" || RAW_PUBLIC_TRIGGER === "none"
+    ? ""
+    : RAW_PUBLIC_TRIGGER;
+const MAX_REPLIES_PER_MIN = Math.max(1, Number(process.env.WA_MAX_REPLIES_PER_MIN || 6));
+const MIN_HUMAN_DELAY_MS = 2500;
+const MAX_HUMAN_DELAY_MS = 4500;
+const MIN_GAP_BETWEEN_SENDS_MS = 3000;
 
 const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
 
@@ -74,6 +87,57 @@ process.on("uncaughtException", (err) => {
 
 // Mapeo de dígitos -> JID original exacto (soporta tanto @s.whatsapp.net como @lid de WhatsApp moderno)
 const lastJidByPhone = new Map<string, string>();
+
+// Control anti-ráfaga: registra timestamps de envíos recientes y serializa entregas salientes
+const recentOutboundTimestamps: number[] = [];
+let outboundQueue: Promise<void> = Promise.resolve();
+let lastOutboundSentAt = 0;
+const sessionOpenedAtMs: Record<SessionKey, number> = { public: 0, tech: 0 };
+
+function normalizeForTrigger(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function matchesPublicTrigger(text: string): boolean {
+  if (!PUBLIC_TRIGGER_KEYWORD) return true;
+  const normalizedText = normalizeForTrigger(text);
+  const normalizedKey = normalizeForTrigger(PUBLIC_TRIGGER_KEYWORD);
+  return normalizedText.includes(normalizedKey);
+}
+
+function canSendUnderRateLimit(): boolean {
+  const now = Date.now();
+  while (recentOutboundTimestamps.length > 0 && now - recentOutboundTimestamps[0] > 60_000) {
+    recentOutboundTimestamps.shift();
+  }
+  return recentOutboundTimestamps.length < MAX_REPLIES_PER_MIN;
+}
+
+function enqueueHumanizedSend(task: () => Promise<void>): Promise<void> {
+  const run = async () => {
+    if (!canSendUnderRateLimit()) {
+      console.warn(
+        `🛡️ [ANTI-BAN] Límite de ${MAX_REPLIES_PER_MIN} respuestas/min alcanzado. Envío omitido para proteger la línea.`
+      );
+      return;
+    }
+    const now = Date.now();
+    const gapWait = Math.max(0, MIN_GAP_BETWEEN_SENDS_MS - (now - lastOutboundSentAt));
+    const humanDelay =
+      MIN_HUMAN_DELAY_MS + Math.floor(Math.random() * (MAX_HUMAN_DELAY_MS - MIN_HUMAN_DELAY_MS));
+    await new Promise((r) => setTimeout(r, gapWait + humanDelay));
+
+    if (!canSendUnderRateLimit()) return;
+    await task();
+    lastOutboundSentAt = Date.now();
+    recentOutboundTimestamps.push(lastOutboundSentAt);
+  };
+  outboundQueue = outboundQueue.then(run, run);
+  return outboundQueue;
+}
 
 // Deduplicación de IDs procesados para soportar eventos notify y append recientes sin respuestas duplicadas
 const processedMessageIds = new Set<string>();
@@ -277,17 +341,20 @@ async function forwardInboundToNoraCore(params: {
       if (replyText && !botSuppressed && !alreadyDelivered) {
         const targetSession = sessions[params.session];
         if (targetSession.connected && targetSession.socket) {
-          try {
-            const sent = await targetSession.socket.sendMessage(params.remoteJid, { text: replyText });
-            console.log(
-              `📤 [WA-WORKER:${params.session}] Respuesta directa entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
-            );
-          } catch (sendErr) {
-            console.error(
-              `[WA-WORKER:${params.session}] Error entregando respuesta directa a ${params.remoteJid}:`,
-              sendErr instanceof Error ? sendErr.message : String(sendErr)
-            );
-          }
+          await enqueueHumanizedSend(async () => {
+            if (!targetSession.connected || !targetSession.socket) return;
+            try {
+              const sent = await targetSession.socket.sendMessage(params.remoteJid, { text: replyText });
+              console.log(
+                `📤 [WA-WORKER:${params.session}] Respuesta directa entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
+              );
+            } catch (sendErr) {
+              console.error(
+                `[WA-WORKER:${params.session}] Error entregando respuesta directa a ${params.remoteJid}:`,
+                sendErr instanceof Error ? sendErr.message : String(sendErr)
+              );
+            }
+          });
         }
       }
       return;
@@ -372,6 +439,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
         state.qrDataUrl = null;
         state.lastError = null;
         state.phoneNumber = extractPhoneFromJid(sock.user?.id);
+        sessionOpenedAtMs[sessionKey] = Date.now();
         console.log(
           `✅ [WA-WORKER:${sessionKey}] CONECTADA — Número vinculado: ${state.phoneNumber || "desconocido"}`
         );
@@ -417,29 +485,40 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
     });
 
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
-      const nowSec = Math.floor(Date.now() / 1000);
+      // Anti-ban: SOLO mensajes nuevos en vivo (nunca procesar cola histórica/offline type=append al reconectar)
+      if (type !== "notify") return;
+
+      const nowMs = Date.now();
+      const nowSec = Math.floor(nowMs / 1000);
 
       for (const msg of messages) {
         const remoteJid = msg.key.remoteJid || "";
-        // Reglas estrictas: ignorar grupos (@g.us), estados (status@broadcast) y canales (@newsletter)
+        // Reglas estrictas: ignorar propios, grupos (@g.us), estados (status@broadcast) y canales (@newsletter)
         if (!remoteJid) continue;
+        if (msg.key.fromMe) continue;
         if (remoteJid.endsWith("@g.us")) continue;
         if (remoteJid === "status@broadcast" || remoteJid.endsWith("@broadcast") || remoteJid.endsWith("@newsletter")) {
           continue;
         }
 
+        // Anti-ráfaga al reconectar: descartar mensajes emitidos antes de abrir la sesión o con >30s de antigüedad
         const msgTs = Number(msg.messageTimestamp || nowSec);
         const ageSec = nowSec - msgTs;
+        const openedAtSec = Math.floor((sessionOpenedAtMs[sessionKey] || 0) / 1000);
+        if (ageSec > 30 || (openedAtSec > 0 && msgTs < openedAtSec - 2)) {
+          continue;
+        }
+
         const text = extractMessageText(msg);
-
-        // Log diagnóstico transparente para rastrear mensajes reales en vivo
-        console.log(
-          `📩 [WA-WORKER:${sessionKey}] upsert type=${type} fromMe=${Boolean(msg.key.fromMe)} age=${ageSec}s jid=${remoteJid} text="${text.slice(0, 60)}"`
-        );
-
-        if (msg.key.fromMe) continue;
-        if (type !== "notify" && ageSec > 90) continue;
         if (!text) continue;
+
+        // Filtro por palabra seña en sesión pública (ej. "caralita") para no responder a clientes generales durante pruebas
+        if (sessionKey === "public" && !matchesPublicTrigger(text)) {
+          console.log(
+            `🛡️ [WA-WORKER:public] Ignorado sin seña "${PUBLIC_TRIGGER_KEYWORD}" de ${remoteJid}: "${text.slice(0, 45)}"`
+          );
+          continue;
+        }
 
         const externalMessageId = msg.key.id || null;
         if (!markMessageProcessed(externalMessageId)) continue;
@@ -1081,6 +1160,11 @@ async function bootstrap(): Promise<void> {
       `📤 [HTTP SERVER] Outbound API en:    POST http://localhost:${WORKER_PORT}/api/whatsapp/send`
     );
     console.log(`☁️ [CLOUD SYNC]  Destino nube:       ${NORA_CLOUD_URL}/api/bridge/qr-status`);
+    console.log(
+      `🛡️ [ANTI-BAN]    Seña pública:       ${
+        PUBLIC_TRIGGER_KEYWORD ? `"${PUBLIC_TRIGGER_KEYWORD}" (solo responde si la nombran)` : "DESACTIVADA (responde todo)"
+      } | Tope: ${MAX_REPLIES_PER_MIN} msg/min`
+    );
     console.log("==================================================================");
   });
 
