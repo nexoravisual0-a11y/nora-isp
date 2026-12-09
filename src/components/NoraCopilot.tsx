@@ -13,6 +13,8 @@ import {
   FileText,
   QrCode,
   AlertCircle,
+  UserCog,
+  BookOpen,
 } from "lucide-react";
 
 interface CopilotMessage {
@@ -41,7 +43,8 @@ export default function NoraCopilot({
   const [messages, setMessages] = useState<CopilotMessage[]>([
     {
       role: "assistant",
-      content: "Hola, soy Nora. ¿En qué tarea operativa, diagnóstico de nodo o despacho del NOC te asisto hoy?",
+      content:
+        "Hola, soy Nora, tu Copilot y guía del NOC de CARALE. Puedo ayudarte con diagnósticos FTTH, tickets de ISPCube o explicarte paso a paso cómo usar cualquier módulo del sistema (usuarios y sectores, Mesa de Entrada, QR de WhatsApp, cuadrillas o planes). ¿Qué necesitás hacer hoy?",
     },
   ]);
   const [input, setInput] = useState("");
@@ -155,7 +158,7 @@ export default function NoraCopilot({
               </span>
             </div>
             <span className="block text-[10px] text-slate-400 font-medium truncate">
-              Órdenes, diagnóstico FTTH & soporte
+              Guía del sistema, FTTH & ISPCube
             </span>
           </div>
         </div>
@@ -209,6 +212,28 @@ export default function NoraCopilot({
           >
             <QrCode className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
             <span className="truncate font-semibold">Guía QR WA</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              handleQuickQuestion("¿Cómo creo y asigno usuarios por persona o sector en el NOC y qué hace cada rol?")
+            }
+            className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-sky-900/60 hover:border-violet-500/50 text-left text-slate-200 transition flex items-center gap-1.5 min-w-0"
+          >
+            <UserCog className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+            <span className="truncate font-semibold">Crear Usuarios</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              handleQuickQuestion(
+                "Explicame paso a paso cómo usar todos los módulos del NOC de CARALE (Mesa de Entrada, Tickets, Nodos y Cuadrillas)."
+              )
+            }
+            className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-sky-900/60 hover:border-sky-400/50 text-left text-slate-200 transition flex items-center gap-1.5 min-w-0"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+            <span className="truncate font-semibold">Guía del NOC</span>
           </button>
         </div>
       </div>
