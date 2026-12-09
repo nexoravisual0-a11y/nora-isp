@@ -139,8 +139,19 @@ function enqueueHumanizedSend(task: () => Promise<void>): Promise<void> {
   return outboundQueue;
 }
 
-// Deduplicación de IDs procesados para soportar eventos notify y append recientes sin respuestas duplicadas
+// Deduplicación de IDs procesados y registro de IDs enviados por el bot (evita bucles en pruebas self-chat)
 const processedMessageIds = new Set<string>();
+const botSentMessageIds = new Set<string>();
+
+function rememberBotSentId(id: string | null | undefined): void {
+  if (!id) return;
+  botSentMessageIds.add(id);
+  if (botSentMessageIds.size > 500) {
+    const first = botSentMessageIds.values().next().value;
+    if (first) botSentMessageIds.delete(first);
+  }
+}
+
 function markMessageProcessed(id: string | null | undefined): boolean {
   if (!id) return true;
   if (processedMessageIds.has(id)) return false;
@@ -249,6 +260,10 @@ function unwrapMessageContent(raw: WAMessage["message"]): WAMessage["message"] {
       current = current.deviceSentMessage.message;
       continue;
     }
+    if (current.editedMessage?.message) {
+      current = current.editedMessage.message;
+      continue;
+    }
     break;
   }
   return current;
@@ -338,6 +353,12 @@ async function forwardInboundToNoraCore(params: {
       const alreadyDelivered = Boolean(data?.result?.outbound?.delivered);
       const botSuppressed = Boolean(data?.result?.botSuppressed);
 
+      if (botSuppressed) {
+        console.warn(
+          `🔇 [WA-WORKER:${params.session}] Bot silenciado por Mesa de Entrada (requires_human) para ${params.from}. Reactivá la IA en /noc -> Mesa de Entrada.`
+        );
+      }
+
       if (replyText && !botSuppressed && !alreadyDelivered) {
         const targetSession = sessions[params.session];
         if (targetSession.connected && targetSession.socket) {
@@ -345,6 +366,7 @@ async function forwardInboundToNoraCore(params: {
             if (!targetSession.connected || !targetSession.socket) return;
             try {
               const sent = await targetSession.socket.sendMessage(params.remoteJid, { text: replyText });
+              rememberBotSentId(sent?.key?.id);
               console.log(
                 `📤 [WA-WORKER:${params.session}] Respuesta directa entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
               );
@@ -490,22 +512,54 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
 
       const nowMs = Date.now();
       const nowSec = Math.floor(nowMs / 1000);
+      const ownPhoneDigits = (state.phoneNumber || extractPhoneFromJid(sock.user?.id) || "").replace(/\D/g, "");
+      const ownLidDigits = extractPhoneFromJid(
+        (sock.user as { lid?: string } | undefined)?.lid
+      )?.replace(/\D/g, "");
 
       for (const msg of messages) {
         const remoteJid = msg.key.remoteJid || "";
-        // Reglas estrictas: ignorar propios, grupos (@g.us), estados (status@broadcast) y canales (@newsletter)
+        const externalMessageId = msg.key.id || null;
         if (!remoteJid) continue;
-        if (msg.key.fromMe) continue;
-        if (remoteJid.endsWith("@g.us")) continue;
         if (remoteJid === "status@broadcast" || remoteJid.endsWith("@broadcast") || remoteJid.endsWith("@newsletter")) {
           continue;
         }
+        // Nunca procesar mensajes que acabamos de enviar nosotros como bot
+        if (externalMessageId && botSentMessageIds.has(externalMessageId)) continue;
 
-        // Anti-ráfaga al reconectar: descartar mensajes emitidos antes de abrir la sesión o con >30s de antigüedad
-        const msgTs = Number(msg.messageTimestamp || nowSec);
+        if (remoteJid.endsWith("@g.us")) {
+          const groupText = extractMessageText(msg);
+          if (sessionKey === "public" && groupText && matchesPublicTrigger(groupText)) {
+            console.log(
+              `🛡️ [WA-WORKER:public] Mensaje con seña ignorado porque llegó en un GRUPO (${remoteJid}): "${groupText.slice(0, 45)}"`
+            );
+          }
+          continue;
+        }
+
+        // Permitir prueba en chat propio ("Tú") solo si incluye la seña; ignorar mensajes salientes a terceros
+        if (msg.key.fromMe) {
+          const remoteDigits = (extractPhoneFromJid(remoteJid) || "").replace(/\D/g, "");
+          const isSelfChat =
+            Boolean(remoteDigits) &&
+            (remoteDigits === ownPhoneDigits || (Boolean(ownLidDigits) && remoteDigits === ownLidDigits));
+          if (!isSelfChat) continue;
+        }
+
+        // Anti-ráfaga al reconectar: descartar mensajes emitidos antes de abrir la sesión o con >120s de antigüedad
+        const rawTs = msg.messageTimestamp as unknown;
+        const msgTs =
+          typeof rawTs === "number"
+            ? rawTs
+            : typeof rawTs === "object" && rawTs !== null && "toNumber" in rawTs && typeof (rawTs as { toNumber: () => number }).toNumber === "function"
+            ? (rawTs as { toNumber: () => number }).toNumber()
+            : Number(rawTs || nowSec);
         const ageSec = nowSec - msgTs;
         const openedAtSec = Math.floor((sessionOpenedAtMs[sessionKey] || 0) / 1000);
-        if (ageSec > 30 || (openedAtSec > 0 && msgTs < openedAtSec - 2)) {
+        if (ageSec > 120 || (openedAtSec > 0 && msgTs < openedAtSec - 5)) {
+          console.log(
+            `⏱️ [WA-WORKER:${sessionKey}] Mensaje descartado por antigüedad (age=${ageSec}s) de ${remoteJid}`
+          );
           continue;
         }
 
@@ -520,7 +574,6 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           continue;
         }
 
-        const externalMessageId = msg.key.id || null;
         if (!markMessageProcessed(externalMessageId)) continue;
 
         // Soportar tanto @s.whatsapp.net como @lid (preferir remoteJidAlt/senderPn @s.whatsapp.net para evitar rechazo smax-invalid 479)
@@ -1031,6 +1084,7 @@ function createWorkerHttpServer(): http.Server {
           ? toRaw
           : lastJidByPhone.get(cleanDigits) || `${cleanDigits}@s.whatsapp.net`;
         const sent = await targetSession.socket.sendMessage(jid, { text });
+        rememberBotSentId(sent?.key?.id);
 
         console.log(`📤 [WA-WORKER:${sessionKey}] Enviado a ${jid} (ID: ${sent?.key?.id})`);
         sendJson(res, 200, {
