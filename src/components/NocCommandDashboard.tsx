@@ -362,8 +362,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
           {/* Izquierda: Logo CARALE */}
           <div className="flex items-center gap-3 shrink-0">
             <Link href="/noc" className="flex items-center gap-2.5 group">
-              <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-sky-500/20 to-blue-600/20 border border-sky-400/35 flex items-center justify-center shadow-inner group-hover:border-cyan-300/60 transition">
-                <CaraleLogo className="h-6 w-6 text-white" />
+              <div className="rounded-xl overflow-hidden bg-[#001760] border border-sky-400/35 flex items-center justify-center shadow-inner group-hover:border-cyan-300/60 transition shrink-0">
+                <CaraleLogo className="h-9 w-auto object-contain rounded-md" />
               </div>
               <div className="leading-tight">
                 <div className="flex items-center gap-1.5">

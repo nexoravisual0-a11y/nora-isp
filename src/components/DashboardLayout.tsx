@@ -141,7 +141,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="h-16 px-5 flex items-center justify-between border-b border-slate-800/80 bg-slate-950/40">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex items-center justify-center shrink-0">
-                <CaraleLogo className="h-7 w-7 text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.25)]" />
+                <CaraleLogo className="h-9 w-auto object-contain rounded-md" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">

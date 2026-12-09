@@ -48,8 +48,8 @@ export default function NocAccessGate() {
       <div className="relative z-10 w-full max-w-md rounded-3xl border border-sky-500/25 bg-[#071226]/95 p-7 sm:p-8 shadow-2xl shadow-black/70 backdrop-blur-xl">
         <div className="flex items-center justify-between gap-3 pb-6 border-b border-slate-800/90">
           <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-2xl bg-sky-500/10 border border-sky-400/30 flex items-center justify-center">
-              <CaraleLogo className="h-7 w-7 text-white" />
+            <div className="rounded-xl overflow-hidden bg-[#001760] border border-sky-400/30 flex items-center justify-center shrink-0">
+              <CaraleLogo className="h-10 w-auto object-contain rounded-md" />
             </div>
             <div>
               <h1 className="text-base font-extrabold tracking-wide text-white">CARALE NOC COMMAND</h1>
