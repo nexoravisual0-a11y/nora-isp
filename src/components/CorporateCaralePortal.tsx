@@ -24,7 +24,7 @@ import {
   Headphones,
 } from "lucide-react";
 import FiberShaderCanvas from "@/components/FiberShaderCanvas";
-import { CaraleLogo } from "@/components/ui/CaraleLogo";
+import { CaraleBrand } from "@/components/ui/CaraleLogo";
 import NexoraBadge from "@/components/ui/NexoraBadge";
 import { cleanMessageText } from "@/lib/utils";
 
@@ -391,25 +391,15 @@ export default function CorporateCaralePortal() {
           <FiberShaderCanvas />
         </div>
         <div className="absolute inset-0 bg-gradient-to-b from-[#040915]/75 via-[#061126]/80 to-[#040915]" />
-        <div className="absolute -top-32 left-1/4 h-[460px] w-[460px] rounded-full bg-cyan-500/10 blur-[130px] motion-reduce:animate-none" />
-        <div className="absolute top-1/2 -right-32 h-[420px] w-[420px] rounded-full bg-blue-600/12 blur-[130px]" />
+        <div className="absolute -top-32 left-1/4 h-[460px] w-[460px] rounded-full bg-[#5B21B6]/14 blur-[135px] motion-reduce:animate-none" />
+        <div className="absolute top-1/2 -right-32 h-[420px] w-[420px] rounded-full bg-[#2563EB]/12 blur-[130px]" />
       </div>
 
-      {/* 1. Header Editorial Siempre Visible con Identidad Oficial CARALE */}
+      {/* 1. Header Editorial Siempre Visible con Identidad Oficial CARALE INTERNET */}
       <header className="sticky top-0 z-50 w-full border-b border-slate-800/85 bg-[#040915]/95 backdrop-blur-xl shadow-lg shadow-black/30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-[76px] py-2.5 flex items-center justify-between gap-4">
-          <Link href="/" aria-label="CARALE Comunicaciones Inicio" className="flex items-center gap-3.5 group shrink-0">
-            <div className="relative flex items-center justify-center p-2 rounded-xl bg-slate-900/90 border border-cyan-400/40 group-hover:border-cyan-300/75 shadow-md shadow-cyan-950/50 transition-all duration-300 shrink-0">
-              <CaraleLogo className="h-9 w-9 sm:h-10 sm:w-10 text-white drop-shadow-[0_0_10px_rgba(56,189,248,0.35)]" />
-            </div>
-            <div className="flex flex-col leading-none">
-              <span className="font-brand font-black tracking-[0.18em] text-white text-2xl sm:text-[27px] leading-none uppercase group-hover:text-cyan-200 transition-colors drop-shadow-[0_0_12px_rgba(56,189,248,0.22)]">
-                CARALE
-              </span>
-              <span className="font-brand text-[10px] sm:text-[11px] tracking-[0.28em] text-cyan-300 font-bold uppercase mt-1 leading-none">
-                COMUNICACIONES
-              </span>
-            </div>
+          <Link href="/" aria-label="CARALE Internet Inicio" className="shrink-0">
+            <CaraleBrand size="lg" />
           </Link>
 
           <nav aria-label="Navegación principal" className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-semibold text-slate-200">
@@ -434,7 +424,7 @@ export default function CorporateCaralePortal() {
             <button
               type="button"
               onClick={() => setIsChatOpen(true)}
-              className="font-display inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-cyan-500/20 transition whitespace-nowrap"
+              className="font-display inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#5B21B6] via-[#2563EB] to-[#06B6D4] hover:from-[#7C3AED] hover:via-[#3B82F6] hover:to-[#22D3EE] text-white text-xs sm:text-sm font-bold shadow-lg shadow-[#5B21B6]/30 transition whitespace-nowrap"
             >
               <Sparkles className="h-4 w-4 shrink-0" />
               <span>Hablar con Caralita</span>
@@ -477,7 +467,7 @@ export default function CorporateCaralePortal() {
 
             <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-black tracking-tight text-white leading-[1.06]">
               Internet de fibra óptica pensado para tu{" "}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-300 to-blue-400">
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#A78BFA] via-[#38BDF8] to-[#06B6D4]">
                 hogar, tu comercio y tu empresa.
               </span>
             </h1>
@@ -542,8 +532,8 @@ export default function CorporateCaralePortal() {
 
           {/* Columna Derecha: Tarjeta Protagonista de Caralita */}
           <div className="lg:col-span-5">
-            <div className="relative rounded-3xl border border-cyan-500/30 bg-slate-900/85 backdrop-blur-2xl p-5 sm:p-6 shadow-2xl shadow-cyan-950/50 overflow-hidden">
-              <div className="absolute -top-20 -right-20 h-44 w-44 rounded-full bg-cyan-500/15 blur-3xl pointer-events-none" />
+            <div className="relative rounded-3xl border border-violet-400/25 bg-slate-900/85 backdrop-blur-2xl p-5 sm:p-6 shadow-2xl shadow-[#1E1B4B]/45 overflow-hidden">
+              <div className="absolute -top-20 -right-20 h-44 w-44 rounded-full bg-[#7C3AED]/15 blur-3xl pointer-events-none" />
 
               <div className="flex items-center gap-4">
                 <div className="relative shrink-0">
@@ -637,7 +627,7 @@ export default function CorporateCaralePortal() {
                 <button
                   type="button"
                   onClick={() => setIsChatOpen(true)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-extrabold shadow-lg shadow-cyan-500/20 transition"
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-[#5B21B6] via-[#2563EB] to-[#06B6D4] hover:from-[#7C3AED] hover:via-[#3B82F6] hover:to-[#22D3EE] text-white text-xs font-extrabold shadow-lg shadow-[#5B21B6]/30 transition"
                 >
                   <MessageCircle className="h-4 w-4" />
                   <span>Abrir Chat con Caralita</span>
@@ -1073,7 +1063,7 @@ export default function CorporateCaralePortal() {
                     href={adminWhatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-cyan-500/20 transition whitespace-nowrap"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-[#5B21B6] via-[#2563EB] to-[#06B6D4] hover:from-[#7C3AED] hover:via-[#3B82F6] hover:to-[#22D3EE] text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-[#5B21B6]/30 transition whitespace-nowrap"
                   >
                     <PhoneCall className="h-4 w-4 shrink-0" />
                     <span>Contactar a Carale Admin</span>
@@ -1108,21 +1098,11 @@ export default function CorporateCaralePortal() {
         </div>
       </section>
 
-      {/* 7. Footer Corporativo con Identidad Oficial CARALE Consistente */}
+      {/* 7. Footer Corporativo con Identidad Oficial CARALE INTERNET Consistente */}
       <footer className="relative z-10 border-t border-slate-800/80 bg-[#030712] py-10 pb-24 sm:pb-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-          <Link href="/" aria-label="CARALE Comunicaciones Inicio" className="flex items-center gap-3 group">
-            <div className="flex items-center justify-center p-1.5 rounded-xl bg-slate-900/85 border border-cyan-400/35 group-hover:border-cyan-300/60 transition">
-              <CaraleLogo className="h-8 w-8 text-white drop-shadow-[0_0_8px_rgba(56,189,248,0.3)]" />
-            </div>
-            <div className="flex flex-col leading-none">
-              <span className="font-brand font-black tracking-[0.18em] text-white text-lg leading-none uppercase">
-                CARALE
-              </span>
-              <span className="font-brand text-[9px] tracking-[0.28em] text-cyan-300 font-bold uppercase mt-1 leading-none">
-                COMUNICACIONES
-              </span>
-            </div>
+          <Link href="/" aria-label="CARALE Internet Inicio" className="shrink-0">
+            <CaraleBrand size="sm" />
           </Link>
 
           <div className="flex flex-wrap items-center justify-center gap-5 text-xs text-slate-400">
