@@ -110,7 +110,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setSearchTerm("");
       router.push(
         '/nora?prompt=Busca en la base de datos la siguiente información, cliente o equipo: ' +
-          encodeURIComponent(term)
+        encodeURIComponent(term)
       );
     }
   };
@@ -133,9 +133,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       {/* Sidebar Lateral - CARALE by Nora (Responsive Drawer) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 border-r border-slate-800/90 bg-slate-900/95 flex flex-col justify-between shrink-0 shadow-2xl backdrop-blur-md transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 lg:h-screen lg:sticky lg:top-0 ${
-          isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 w-64 border-r border-slate-800/90 bg-slate-900/95 flex flex-col justify-between shrink-0 shadow-2xl backdrop-blur-md transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 lg:h-screen lg:sticky lg:top-0 ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         <div>
           {/* Logo y Branding CARALE by Nora */}
@@ -181,29 +180,26 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   key={link.href}
                   href={link.href}
                   onClick={() => setIsMobileMenuOpen(false)}
-                  className={`group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
-                    isActive
-                      ? "bg-gradient-to-r from-cyan-500/15 to-blue-500/10 text-cyan-300 border border-cyan-500/30 shadow-sm shadow-cyan-950"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
-                  }`}
+                  className={`group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 ${isActive
+                    ? "bg-gradient-to-r from-cyan-500/15 to-blue-500/10 text-cyan-300 border border-cyan-500/30 shadow-sm shadow-cyan-950"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
+                    }`}
                 >
                   <div className="flex items-center gap-3">
                     <Icon
-                      className={`h-4 w-4 transition-colors ${
-                        isActive ? "text-cyan-400" : "text-slate-400 group-hover:text-slate-200"
-                      }`}
+                      className={`h-4 w-4 transition-colors ${isActive ? "text-cyan-400" : "text-slate-400 group-hover:text-slate-200"
+                        }`}
                     />
                     <span>{link.name}</span>
                   </div>
                   {link.badge && (
                     <span
-                      className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-md ${
-                        link.badge === "Alerta"
-                          ? "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                          : link.badge === "AI N3"
+                      className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-md ${link.badge === "Alerta"
+                        ? "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                        : link.badge === "AI N3"
                           ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/20"
                           : "bg-slate-800 text-slate-300 border border-slate-700/60"
-                      }`}
+                        }`}
                     >
                       {link.badge}
                     </span>
@@ -222,11 +218,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Link
                 href="/guia"
                 onClick={() => setIsMobileMenuOpen(false)}
-                className={`group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
-                  pathname === "/guia"
-                    ? "bg-gradient-to-r from-cyan-500/15 to-blue-500/10 text-cyan-300 border border-cyan-500/30"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
-                }`}
+                className={`group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${pathname === "/guia"
+                  ? "bg-gradient-to-r from-cyan-500/15 to-blue-500/10 text-cyan-300 border border-cyan-500/30"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
+                  }`}
               >
                 <div className="flex items-center gap-3">
                   <BookOpen className="h-4 w-4 text-cyan-400" />
@@ -331,11 +326,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {/* Botón Mesa de Entrada / WhatsApp */}
             <button
               onClick={() => setShowInboxModal(true)}
-              className={`relative flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-sm transition shrink-0 ${
-                unreadHandoffCount > 0
-                  ? "bg-rose-500/15 border-rose-500/50 text-rose-300 hover:bg-rose-500/25"
-                  : "bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/40 hover:text-white"
-              }`}
+              className={`relative flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-sm transition shrink-0 ${unreadHandoffCount > 0
+                ? "bg-rose-500/15 border-rose-500/50 text-rose-300 hover:bg-rose-500/25"
+                : "bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/40 hover:text-white"
+                }`}
               title="Mesa de Entrada Unificada (WhatsApp con Human Handoff)"
             >
               <MessageSquare className={`h-3.5 w-3.5 ${unreadHandoffCount > 0 ? "text-rose-400" : "text-emerald-400"}`} />
@@ -457,7 +451,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             .then((d) => {
               if (d.success) setUnreadHandoffCount(d.threads.length);
             })
-            .catch(() => {});
+            .catch(() => { });
         }}
       />
 

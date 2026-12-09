@@ -338,10 +338,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
     waSessionsActive === 2
       ? "WhatsApp API · 2/2 Activas"
       : waSessionsActive === 1
-      ? "WhatsApp API · 1/2 Activa"
-      : waBridge.bridgeOnline
-      ? "WhatsApp API · Listo QR"
-      : "WhatsApp API · En espera";
+        ? "WhatsApp API · 1/2 Activa"
+        : waBridge.bridgeOnline
+          ? "WhatsApp API · Listo QR"
+          : "WhatsApp API · En espera";
 
   const openTicketsLiveCount = ticketsState.filter((t) => t.estado !== "Cerrado").length;
   const highPriorityLiveCount = ticketsState.filter((t) => t.prioridad === "Alta" && t.estado !== "Cerrado").length;
@@ -437,11 +437,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
               <button
                 type="button"
                 onClick={() => setShowConfigMenu((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                  showConfigMenu
-                    ? "bg-sky-800/70 text-white"
-                    : "text-slate-300 hover:text-white hover:bg-sky-900/40"
-                }`}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition ${showConfigMenu
+                  ? "bg-sky-800/70 text-white"
+                  : "text-slate-300 hover:text-white hover:bg-sky-900/40"
+                  }`}
               >
                 <Settings className="h-3.5 w-3.5 text-slate-400" />
                 <span>Configuración</span>
@@ -517,25 +516,22 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                 setQrHighlight(null);
                 setShowQrModal(true);
               }}
-              className={`inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] font-bold transition ${
-                waSessionsActive > 0
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-                  : waBridge.bridgeOnline
+              className={`inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] font-bold transition ${waSessionsActive > 0
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                : waBridge.bridgeOnline
                   ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20"
                   : "border-amber-500/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
-              }`}
+                }`}
               title="Estado en vivo de WhatsApp API — Clic para vincular QR de Caralita y Nora"
             >
               <span className="relative flex h-2 w-2 shrink-0">
                 <span
-                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                    waSessionsActive > 0 ? "bg-emerald-400" : waBridge.bridgeOnline ? "bg-cyan-400" : "bg-amber-400"
-                  }`}
+                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${waSessionsActive > 0 ? "bg-emerald-400" : waBridge.bridgeOnline ? "bg-cyan-400" : "bg-amber-400"
+                    }`}
                 />
                 <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${
-                    waSessionsActive > 0 ? "bg-emerald-400" : waBridge.bridgeOnline ? "bg-cyan-400" : "bg-amber-400"
-                  }`}
+                  className={`relative inline-flex rounded-full h-2 w-2 ${waSessionsActive > 0 ? "bg-emerald-400" : waBridge.bridgeOnline ? "bg-cyan-400" : "bg-amber-400"
+                    }`}
                 />
               </span>
               <span className="hidden md:inline">{waStatusLabel}</span>
@@ -544,11 +540,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
 
             {/* Indicador ISPCube Bridge */}
             <div
-              className={`inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] font-bold ${
-                initialData.ispcubeBridge.online
-                  ? "border-sky-400/40 bg-sky-500/10 text-sky-200"
-                  : "border-amber-500/35 bg-amber-500/10 text-amber-200"
-              }`}
+              className={`inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] font-bold ${initialData.ispcubeBridge.online
+                ? "border-sky-400/40 bg-sky-500/10 text-sky-200"
+                : "border-amber-500/35 bg-amber-500/10 text-amber-200"
+                }`}
               title={`Adaptador ISPCube en modo ${initialData.ispcubeBridge.mode}`}
             >
               <Server className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
@@ -718,11 +713,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                 Nodos & NAP Operativos
               </span>
               <div
-                className={`h-8 w-8 rounded-xl border flex items-center justify-center ${
-                  initialData.kpis.nodosCriticos > 0
-                    ? "bg-rose-500/15 border-rose-400/30 text-rose-300"
-                    : "bg-emerald-500/15 border-emerald-400/30 text-emerald-300"
-                }`}
+                className={`h-8 w-8 rounded-xl border flex items-center justify-center ${initialData.kpis.nodosCriticos > 0
+                  ? "bg-rose-500/15 border-rose-400/30 text-rose-300"
+                  : "bg-emerald-500/15 border-emerald-400/30 text-emerald-300"
+                  }`}
               >
                 <Network className="h-4 w-4" />
               </div>
@@ -733,9 +727,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                 <span className="text-sm font-semibold text-slate-400">/{initialData.kpis.nodosTotales}</span>
               </span>
               <span
-                className={`text-[11px] font-bold ${
-                  initialData.kpis.nodosCriticos > 0 ? "text-rose-400" : "text-emerald-400"
-                }`}
+                className={`text-[11px] font-bold ${initialData.kpis.nodosCriticos > 0 ? "text-rose-400" : "text-emerald-400"
+                  }`}
               >
                 {initialData.kpis.nodosCriticos > 0
                   ? `${initialData.kpis.nodosCriticos} crítico`
@@ -820,11 +813,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                     key={f.key}
                     type="button"
                     onClick={() => setNodeFilter(f.key)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                      nodeFilter === f.key
-                        ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
-                        : "bg-[#040a17] text-slate-400 border border-slate-800 hover:text-slate-200"
-                    }`}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${nodeFilter === f.key
+                      ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+                      : "bg-[#040a17] text-slate-400 border border-slate-800 hover:text-slate-200"
+                      }`}
                   >
                     {f.label}
                   </button>
@@ -845,13 +837,12 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                     return (
                       <div
                         key={nodo.id}
-                        className={`rounded-xl border p-3 transition ${
-                          isCritical
-                            ? "border-rose-500/45 bg-rose-950/25"
-                            : isWarning
+                        className={`rounded-xl border p-3 transition ${isCritical
+                          ? "border-rose-500/45 bg-rose-950/25"
+                          : isWarning
                             ? "border-amber-500/40 bg-amber-950/20"
                             : "border-sky-900/50 bg-[#050d1e]/90 hover:border-sky-700/70"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -864,13 +855,12 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                             <p className="text-[11px] text-slate-300 truncate mt-0.5">{nodo.ubicacion}</p>
                           </div>
                           <span
-                            className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                              isCritical
-                                ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
-                                : isWarning
+                            className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${isCritical
+                              ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                              : isWarning
                                 ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
                                 : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                            }`}
+                              }`}
                           >
                             {nodo.estado}
                           </span>
@@ -880,9 +870,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                           <span className="text-slate-400">
                             Óptica:{" "}
                             <strong
-                              className={`font-mono ${
-                                isCritical ? "text-rose-300" : isWarning ? "text-amber-300" : "text-cyan-300"
-                              }`}
+                              className={`font-mono ${isCritical ? "text-rose-300" : isWarning ? "text-amber-300" : "text-cyan-300"
+                                }`}
                             >
                               {nodo.potenciaSalidaDbm > 0 ? `+${nodo.potenciaSalidaDbm}` : nodo.potenciaSalidaDbm} dBm
                             </strong>
@@ -893,9 +882,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                         </div>
                         <div className="mt-1.5 w-full h-1 rounded-full bg-slate-800 overflow-hidden">
                           <div
-                            className={`h-full rounded-full ${
-                              isCritical ? "bg-rose-500" : occupancy > 85 ? "bg-amber-400" : "bg-cyan-400"
-                            }`}
+                            className={`h-full rounded-full ${isCritical ? "bg-rose-500" : occupancy > 85 ? "bg-amber-400" : "bg-cyan-400"
+                              }`}
                             style={{ width: `${Math.min(100, occupancy)}%` }}
                           />
                         </div>
@@ -920,13 +908,12 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                 {quickIncidents.map((inc) => (
                   <div
                     key={inc.id}
-                    className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                      inc.severity === "critical"
-                        ? "border-rose-500/40 bg-rose-950/25"
-                        : inc.severity === "warning"
+                    className={`rounded-xl border p-3 text-xs space-y-1.5 ${inc.severity === "critical"
+                      ? "border-rose-500/40 bg-rose-950/25"
+                      : inc.severity === "warning"
                         ? "border-amber-500/35 bg-amber-950/20"
                         : "border-sky-900/50 bg-[#050d1e]/90"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-white">{inc.title}</span>
@@ -1012,11 +999,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                     key={statusKey}
                     type="button"
                     onClick={() => setTicketFilter(statusKey)}
-                    className={`shrink-0 px-2.5 py-2 rounded-xl text-[11px] font-bold border transition ${
-                      ticketFilter === statusKey
-                        ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-200"
-                        : "bg-[#040a17] border-slate-800 text-slate-400 hover:text-white"
-                    }`}
+                    className={`shrink-0 px-2.5 py-2 rounded-xl text-[11px] font-bold border transition ${ticketFilter === statusKey
+                      ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-200"
+                      : "bg-[#040a17] border-slate-800 text-slate-400 hover:text-white"
+                      }`}
                   >
                     {statusKey === "all" ? "Todos" : statusKey === "Alta" ? "Prioridad Alta" : statusKey}
                   </button>
@@ -1042,13 +1028,12 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                   return (
                     <article
                       key={ticket.id}
-                      className={`rounded-2xl border p-4 transition-all ${
-                        isHigh
-                          ? "border-rose-500/35 bg-gradient-to-r from-[#0a1730] to-[#111226] hover:border-rose-400/60"
-                          : isDerived
+                      className={`rounded-2xl border p-4 transition-all ${isHigh
+                        ? "border-rose-500/35 bg-gradient-to-r from-[#0a1730] to-[#111226] hover:border-rose-400/60"
+                        : isDerived
                           ? "border-emerald-500/40 bg-[#071a29]/90"
                           : "border-sky-900/60 bg-[#050e20]/90 hover:border-sky-700/70"
-                      }`}
+                        }`}
                     >
                       {/* Cabecera del Ticket */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1057,24 +1042,22 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                             {ticket.id}
                           </span>
                           <span
-                            className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
-                              isHigh
-                                ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
-                                : isMedium
+                            className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${isHigh
+                              ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                              : isMedium
                                 ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
                                 : "bg-sky-500/15 text-sky-300 border-sky-500/30"
-                            }`}
+                              }`}
                           >
                             Prioridad {ticket.prioridad}
                           </span>
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                              isDerived
-                                ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
-                                : ticket.estado === "En Proceso"
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${isDerived
+                              ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                              : ticket.estado === "En Proceso"
                                 ? "bg-cyan-500/15 text-cyan-300 border-cyan-400/30"
                                 : "bg-slate-800 text-slate-200 border-slate-700"
-                            }`}
+                              }`}
                           >
                             {ticket.estado === "Derivado" ? "Derivado a Operador" : ticket.estado}
                           </span>
@@ -1098,11 +1081,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                           <h3 className="text-sm font-bold text-white">{ticket.cliente}</h3>
                           {typeof ticket.rxPower === "number" && (
                             <span
-                              className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded border ${
-                                ticket.rxPower <= -27
-                                  ? "bg-rose-950/60 border-rose-500/40 text-rose-300"
-                                  : "bg-slate-900 border-slate-700 text-cyan-300"
-                              }`}
+                              className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded border ${ticket.rxPower <= -27
+                                ? "bg-rose-950/60 border-rose-500/40 text-rose-300"
+                                : "bg-slate-900 border-slate-700 text-cyan-300"
+                                }`}
                             >
                               Rx {ticket.rxPower.toFixed(1)} dBm
                             </span>
@@ -1152,11 +1134,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                         <button
                           type="button"
                           onClick={() => handleDerivarOperador(ticket)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ml-auto ${
-                            isDerived
-                              ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
-                              : "border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300"
-                          }`}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ml-auto ${isDerived
+                            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+                            : "border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300"
+                            }`}
                         >
                           <UserCheck className="h-3.5 w-3.5" />
                           <span>{isDerived ? "Derivado ✓" : "Derivar a Operador"}</span>
@@ -1236,18 +1217,16 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                       title={`${crew.nombre} (${crew.tecnico}) — ${crew.ubicacion}`}
                     >
                       <span
-                        className={`h-3.5 w-3.5 rounded-full ring-2 transition ${
-                          active
-                            ? "bg-cyan-400 ring-white scale-110 shadow-lg shadow-cyan-400/60"
-                            : "bg-amber-400 ring-slate-950 group-hover:scale-110"
-                        }`}
+                        className={`h-3.5 w-3.5 rounded-full ring-2 transition ${active
+                          ? "bg-cyan-400 ring-white scale-110 shadow-lg shadow-cyan-400/60"
+                          : "bg-amber-400 ring-slate-950 group-hover:scale-110"
+                          }`}
                       />
                       <span
-                        className={`mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold border whitespace-nowrap ${
-                          active
-                            ? "bg-cyan-950/95 border-cyan-400/70 text-cyan-200"
-                            : "bg-slate-950/90 border-slate-700 text-slate-300"
-                        }`}
+                        className={`mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold border whitespace-nowrap ${active
+                          ? "bg-cyan-950/95 border-cyan-400/70 text-cyan-200"
+                          : "bg-slate-950/90 border-slate-700 text-slate-300"
+                          }`}
                       >
                         {crew.nombre}
                       </span>
@@ -1269,24 +1248,22 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                     <div
                       key={crew.id}
                       onClick={() => setSelectedCrewId(crew.id)}
-                      className={`cursor-pointer rounded-xl border p-3 transition space-y-2 ${
-                        isSelected
-                          ? "border-cyan-400/50 bg-[#091a36]"
-                          : "border-sky-900/50 bg-[#050d1e]/90 hover:border-sky-700/70"
-                      }`}
+                      className={`cursor-pointer rounded-xl border p-3 transition space-y-2 ${isSelected
+                        ? "border-cyan-400/50 bg-[#091a36]"
+                        : "border-sky-900/50 bg-[#050d1e]/90 hover:border-sky-700/70"
+                        }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-extrabold text-white">{crew.nombre}</span>
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
-                                crew.tone === "amber"
-                                  ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
-                                  : crew.tone === "cyan"
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${crew.tone === "amber"
+                                ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                                : crew.tone === "cyan"
                                   ? "bg-cyan-500/15 text-cyan-300 border-cyan-500/35"
                                   : "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-                              }`}
+                                }`}
                             >
                               {crew.estado}
                             </span>
@@ -1340,8 +1317,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                     item.actor === "Caralita"
                       ? "bg-cyan-500/15 text-cyan-300 border-cyan-400/35"
                       : item.actor === "Nora"
-                      ? "bg-amber-500/15 text-amber-300 border-amber-400/35"
-                      : "bg-emerald-500/15 text-emerald-300 border-emerald-400/35";
+                        ? "bg-amber-500/15 text-amber-300 border-amber-400/35"
+                        : "bg-emerald-500/15 text-emerald-300 border-emerald-400/35";
                   return (
                     <div
                       key={item.id}
@@ -1473,7 +1450,7 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
             .then((d) => {
               if (d?.success && Array.isArray(d.threads)) setUnreadHandoff(d.threads.length);
             })
-            .catch(() => {});
+            .catch(() => { });
         }}
       />
 

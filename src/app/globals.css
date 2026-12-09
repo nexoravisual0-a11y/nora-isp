@@ -1,21 +1,34 @@
 @import "tailwindcss";
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@theme inline {
+  --font-sans: var(--font-inter), var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-brand: var(--font-montserrat), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
 
-/* Restaurar comportamiento nativo de scroll y evitar bloqueos de pantalla estática */
-html, body {
+/* Restaurar comportamiento nativo de scroll sin romper position: sticky */
+html,
+body {
   height: auto !important;
   min-height: 100vh !important;
   overflow-y: auto !important;
-  overflow-x: hidden !important;
+  overflow-x: clip !important;
   scroll-behavior: smooth;
   background-color: #020617;
   color: #f8fafc;
+  font-family: var(--font-inter), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 }
 
-#__next, main {
+.font-brand {
+  font-family: var(--font-montserrat), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-jakarta), var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+}
+
+#__next,
+main {
   height: auto !important;
   min-height: 100vh;
   overflow: visible !important;

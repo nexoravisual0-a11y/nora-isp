@@ -6,7 +6,8 @@ export function CaraleLogo({ className = "h-8 w-8 text-white" }: { className?: s
       viewBox="0 0 100 100"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={className}
+      className={`block shrink-0 ${className}`}
+      aria-hidden="true"
     >
       {/* Onda superior externa */}
       <path
