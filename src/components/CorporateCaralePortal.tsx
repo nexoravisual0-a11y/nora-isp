@@ -538,9 +538,9 @@ export default function CorporateCaralePortal() {
               <div className="flex items-center gap-4">
                 <div className="relative shrink-0">
                   <img
-                    src="/caralita-avatar.jpg"
+                    src="/caralita-avatar.jpg?v=2"
                     alt="Caralita, asesora virtual de CARALE Comunicaciones"
-                    className="h-20 w-20 rounded-2xl object-cover object-top ring-2 ring-cyan-400/70 shadow-lg shadow-cyan-500/25"
+                    className="h-20 w-20 rounded-2xl object-cover object-[50%_20%] ring-2 ring-cyan-400/70 shadow-lg shadow-cyan-500/25"
                   />
                   <span className="absolute -bottom-1 -right-1 flex h-4 w-4">
                     <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -1137,9 +1137,9 @@ export default function CorporateCaralePortal() {
           >
             <div className="relative">
               <img
-                src="/caralita-avatar.jpg"
+                src="/caralita-avatar.jpg?v=2"
                 alt="Caralita"
-                className="h-11 w-11 rounded-full object-cover object-top ring-2 ring-cyan-400"
+                className="h-11 w-11 rounded-full object-cover object-[50%_20%] ring-2 ring-cyan-400"
               />
               <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
             </div>
@@ -1155,9 +1155,9 @@ export default function CorporateCaralePortal() {
               <div className="flex items-center gap-3 min-w-0">
                 <div className="relative shrink-0">
                   <img
-                    src="/caralita-avatar.jpg"
+                    src="/caralita-avatar.jpg?v=2"
                     alt="Caralita"
-                    className="h-10 w-10 rounded-full object-cover object-top ring-2 ring-cyan-400"
+                    className="h-10 w-10 rounded-full object-cover object-[50%_20%] ring-2 ring-cyan-400"
                   />
                   <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
                 </div>

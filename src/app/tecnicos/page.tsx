@@ -710,7 +710,7 @@ function TecnicoPWATrincheraInner() {
           aria-label="Consultar a Caralita"
         >
           <img
-            src="/caralita-avatar.jpg"
+            src="/caralita-avatar.jpg?v=2"
             alt="Caralita Avatar"
             width={44}
             height={44}
@@ -726,7 +726,7 @@ function TecnicoPWATrincheraInner() {
             <div className="flex items-center gap-2.5">
               <div className="relative">
                 <img
-                  src="/caralita-avatar.jpg"
+                  src="/caralita-avatar.jpg?v=2"
                   alt="Caralita Avatar Oficial"
                   width={40}
                   height={40}
