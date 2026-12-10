@@ -1330,7 +1330,7 @@ export default function CorporateCaralePortal() {
 
           {/* Franja Inferior de Autoría, Copyright y QR Minimalista en SVG Local (NexoraStore) */}
           <div className="pt-6 border-t border-slate-800/75 flex flex-col lg:flex-row items-center justify-between gap-6">
-            <div className="text-center lg:text-left space-y-1 max-w-xl">
+            <div className="text-center lg:text-left space-y-1.5 max-w-xl">
               <p className="text-xs font-bold text-slate-300 tracking-wide">
                 Desarrollado por{" "}
                 <a
@@ -1342,6 +1342,15 @@ export default function CorporateCaralePortal() {
                   Nexora One
                 </a>{" "}
                 · Ingeniería de Software &amp; IA Aplicada
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Contacto comercial desarrollador:{" "}
+                <a
+                  href="mailto:nexoraone@nexativanews.com.ar"
+                  className="font-mono text-cyan-300/90 hover:text-cyan-200 underline underline-offset-2 transition"
+                >
+                  nexoraone@nexativanews.com.ar
+                </a>
               </p>
               <p className="text-[11px] text-slate-500">
                 © {new Date().getFullYear()} Nexora One. Autoría tecnológica y derechos reservados sobre la plataforma Nora ISP.

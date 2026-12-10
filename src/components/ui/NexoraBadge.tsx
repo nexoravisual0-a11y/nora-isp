@@ -90,8 +90,18 @@ export default function NexoraBadge({ variant = "inline", className = "" }: Nexo
             </div>
 
             <span className="block text-[11px] font-mono text-cyan-400 font-semibold">
-              Escanea con tu cámara o abre el enlace
+              Escaneá con tu cámara o abrí NexoraStore
             </span>
+
+            <p className="text-[11px] text-neutral-400">
+              Contacto comercial:{" "}
+              <a
+                href="mailto:nexoraone@nexativanews.com.ar"
+                className="font-mono text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+              >
+                nexoraone@nexativanews.com.ar
+              </a>
+            </p>
 
             {/* Botón de Acción Ancho Completo */}
             <div className="pt-2 border-t border-neutral-800 space-y-2">
@@ -102,7 +112,7 @@ export default function NexoraBadge({ variant = "inline", className = "" }: Nexo
                 className="w-full py-2.5 px-4 bg-cyan-500 hover:bg-cyan-400 text-black font-semibold rounded-xl text-xs tracking-wide transition-all shadow-lg shadow-cyan-500/20 active:scale-[0.98] flex items-center justify-center gap-2"
               >
                 <Smartphone className="h-4 w-4" />
-                <span>Abrir Nexora One Store</span>
+                <span>Abrir NexoraStore</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
 

@@ -347,7 +347,10 @@ export default function GuiaOperativaPage() {
             Carale Internet &copy; 2026. Todos los derechos reservados.
           </div>
           <div>
-            Desarrollado y Audita: <strong>Nexora One Engine</strong>
+            Desarrollado y Audita: <strong>Nexora One Engine</strong> ·{" "}
+            <a href="mailto:nexoraone@nexativanews.com.ar" className="hover:text-cyan-400 underline">
+              nexoraone@nexativanews.com.ar
+            </a>
           </div>
         </footer>
       </main>
