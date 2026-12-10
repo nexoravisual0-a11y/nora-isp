@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { QrCode, X, ExternalLink, Sparkles, Smartphone } from "lucide-react";
+import LocalQrSvg from "@/components/ui/LocalQrSvg";
 
 interface NexoraBadgeProps {
   variant?: "sidebar" | "footer" | "inline";
@@ -22,8 +23,7 @@ export default function NexoraBadge({ variant = "inline", className = "" }: Nexo
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen]);
 
-  const qrImageUrl =
-    "https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=10&data=https://nexora-store-app.vercel.app";
+  const storeUrl = "https://nexora-store-app.vercel.app/?mode=standalone";
 
   return (
     <>
@@ -84,15 +84,9 @@ export default function NexoraBadge({ variant = "inline", className = "" }: Nexo
               </p>
             </div>
 
-            {/* Contenedor Blanco de Alto Contraste con QR Proporcionado */}
+            {/* Contenedor Blanco de Alto Contraste con QR SVG Local */}
             <div className="bg-white p-3 rounded-xl inline-flex items-center justify-center shadow-inner mx-auto">
-              <img
-                src={qrImageUrl}
-                alt="Código QR hacia Nexora One Store"
-                width={160}
-                height={160}
-                className="w-40 h-40 object-contain mx-auto"
-              />
+              <LocalQrSvg value={storeUrl} size={160} title="Código QR hacia NexoraStore" />
             </div>
 
             <span className="block text-[11px] font-mono text-cyan-400 font-semibold">
@@ -102,7 +96,7 @@ export default function NexoraBadge({ variant = "inline", className = "" }: Nexo
             {/* Botón de Acción Ancho Completo */}
             <div className="pt-2 border-t border-neutral-800 space-y-2">
               <a
-                href="https://nexora-store-app.vercel.app"
+                href={storeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full py-2.5 px-4 bg-cyan-500 hover:bg-cyan-400 text-black font-semibold rounded-xl text-xs tracking-wide transition-all shadow-lg shadow-cyan-500/20 active:scale-[0.98] flex items-center justify-center gap-2"

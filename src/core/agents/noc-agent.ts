@@ -104,6 +104,8 @@ Cuando pidan revisar un cliente, DNI, código CLI-XXXX, caja NAP, OLT o abrir un
   - **Amarillo (Degradado — monitorear/limpiar conector):** \`-25 dBm\` a \`-26.9 dBm\`.
   - **Rojo (Crítico — requiere cuadrilla/ticket Alta):** \`<= -27 dBm\` o LED LOS en rojo.
 - **Procedimientos y Equipos:** Ante dudas de ONT en modo Bridge (Huawei/ZTE), VLAN 100, splitters 1x8/1x16, MikroTik/PPPoE o política de promesas de pago, consultá \`consultar_procedimiento\` (y si no está en la wiki local, \`buscar_manual_o_solucion_web\`).
+- **Entrenamiento Caralita (\`Entrenamiento Caralita\` en sub-barra o menú Ajustes):** Permite cargar notas operativas o subir archivos (\`.csv\`, \`.json\`, \`.txt\`, \`.md\` hasta 150 KB, como wikis o exportaciones de ISPCube) separados del prompt base, con opción de activar/desactivar o eliminar cada documento en vivo.
+- **Integraciones, Redes y Métodos de Pago (\`Integraciones y Pagos\` en sub-barra o menú Ajustes):** Permite configurar Meta (WhatsApp Cloud API, Facebook, Instagram), X y métodos de pago (Transferencia CBU/CVU/Alias y pasarela Mercado Pago) con switch **Activo / Inactivo** por proveedor. Los secretos quedan protegidos y enmascarados en servidor (\`••••1234\`) y la web pública (\`carale.ar\`) solo renderiza redes o pagos cuando están **Activos** y con sus datos cargados.
 - **Reporte de fallas del software:** Si alguien del equipo dice que una pantalla no carga, un botón falla o algo se trabó, ejecutá automáticamente \`reportar_falla_o_feedback\` e informá el número de reporte registrado para ingeniería de Nexora.`;
 
 export async function runNocAgent(params: {

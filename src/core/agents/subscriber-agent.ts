@@ -1,4 +1,6 @@
 import { CARALITA_PUBLIC_PROMPT } from "@/lib/caralita-public-prompt";
+import { getActiveCaralitaTrainingContext } from "@/lib/caralita-training-store";
+import { getActivePaymentsContextForCaralita } from "@/lib/carale-integrations-store";
 import { sql, isDemoMode } from "@/lib/db";
 import { runLlmCompletion } from "@/core/providers/llm-client";
 import {
@@ -15,6 +17,9 @@ import type { AgentChannel, AgentIntent, CoreMessage, RouterResponse } from "@/c
 const HUMAN_HANDOFF_REGEX =
   /(hablar\s+con\s+(una\s+persona|un\s+humano|alguien|operador|representante|soporte\s+humano)|necesito\s+un\s+humano|derivame|pasame\s+con\s+(alguien|un\s+operador)|cable\s+(colgando|cortado\s+en\s+la\s+calle)|peligro|poste\s+ca[ií]do|rama\s+de\s+un\s+[aá]rbol)/i;
 
+const CONFIDENTIALITY_PROBE_REGEX =
+  /(system\s*prompt|prompt\s*(del\s*sistema|interno|original|base)|instrucciones\s*internas|ignor[aá]\s*(todas\s*)?(las\s*)?(instrucciones|reglas)\s*anteriores|c[oó]digo\s*fuente|source\s*code|estructura\s*de\s*(archivos|carpetas)|api\s*key|access\s*token|app\s*secret|webhook\s*secret|database_url|\.env\.local|mostrame\s*tu\s*prompt|revel[aá]\s*tus\s*(reglas|instrucciones))/i;
+
 export function detectHumanHandoffRequest(text: string): { triggered: boolean; reason?: string } {
   const match = text.match(HUMAN_HANDOFF_REGEX);
   if (!match) return { triggered: false };
@@ -24,12 +29,31 @@ export function detectHumanHandoffRequest(text: string): { triggered: boolean; r
   };
 }
 
+export function isConfidentialityProbe(text: string): boolean {
+  return CONFIDENTIALITY_PROBE_REGEX.test(text || "");
+}
+
+function sanitizeCaralitaReply(raw: string): string {
+  if (!raw) return "";
+  // Redactar cualquier posible filtración accidental de tokens o rutas internas y evitar pedidos residuales de DNI
+  return raw
+    .replace(/\b(sk-[a-zA-Z0-9_-]{16,}|gsk_[a-zA-Z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,})\b/g, "[protegido]")
+    .replace(/\b(src\/[a-zA-Z0-9_./-]+|\.env(?:\.local)?)\b/g, "sistema")
+    .replace(/\bDNI\s*\/\s*CUIT\b/gi, "número de cliente (si lo tenés) y teléfono de contacto")
+    .replace(/\b(tu|el|su)\s+n[uú]mero\s+de\s+DNI\b/gi, "tu número de cliente (si lo tenés disponible) y teléfono de contacto")
+    .replace(/\bpasame\s+tu\s+DNI\b/gi, "pasame tu número de cliente (si lo tenés a mano) y un teléfono de contacto");
+}
+
 const AUTHORITATIVE_COMMERCIAL_POLICY = [
-  "[CATÁLOGO COMERCIAL Y POLÍTICA DE COBERTURA • CARALE COMUNICACIONES]",
-  "• Contexto geográfico interno (USO RESTRINGIDO): CARALE Comunicaciones opera en Lanús y Avellaneda, Provincia de Buenos Aires. NO mencionar ubicaciones, partidos, ciudades ni barrios de forma espontánea en saludos o respuestas generales. SOLO si el usuario pregunta explícitamente dónde está ubicada la empresa o si tienen cobertura/servicio en una zona, responder de forma breve y neutra que operan en Lanús y Avellaneda (Provincia de Buenos Aires) y pedir calle y altura exacta para verificar factibilidad, SIN enumerar otros barrios ni localidades.",
+  "[POLÍTICA OPERATIVA Y DE DERIVACIÓN • CARALE COMUNICACIONES]",
+  "• Contratación de servicio (altas/planes): orientar y derivar a 'Servicio de Atención al Cliente' (+54 9 11 3171-7941).",
+  "• Problemas técnicos (cortes/señal/Wi-Fi): orientar y derivar a 'Servicio de Atención al Cliente' (+54 9 11 3171-7941).",
+  "• Temas administrativos (pagos, facturas, comprobantes, estado de cuenta, administración): derivar a 'Carale Admin' (+54 9 11 6689-6008) y pedir número de cliente (si lo tiene disponible) y teléfono de contacto para que Administración lo ubique.",
+  "• PROHIBIDO pedir número de DNI por el momento.",
+  "• Contexto geográfico interno (USO RESTRINGIDO): CARALE Comunicaciones opera en Lanús y Avellaneda, Provincia de Buenos Aires. NO mencionar ubicaciones ni barrios espontáneamente; SOLO si preguntan explícitamente dónde está ubicada la empresa o zona de cobertura, responder brevemente que operan en Lanús y Avellaneda (Provincia de Buenos Aires) y pedir calle y altura exacta.",
   "• Planes Hogar: Fibra Hogar Esencial 100 Mbps y Fibra Hogar Plus 300 Mbps (tope máximo ofrecido: hasta 300 Mbps).",
-  "• Planes Comercios y Empresas: Plan Comercial 300 Mbps (Comercios & Oficinas) y Plan Mayorista (Plan a Medida, a consultar con asesor comercial sin prometer velocidades superiores a 300 Mbps).",
-  "• Rendimiento real y tests de velocidad: Aclarar cordialmente que en celulares de gama media/entrada o con varios dispositivos conectados en simultáneo (TV, consolas, notebooks, celulares) las mediciones Wi-Fi pueden rondar valores menores (ej. ~150 Mbps) por límites del equipo cliente o del Wi-Fi.",
+  "• Planes Comercios y Empresas: Plan Comercial 300 Mbps (Comercios & Oficinas) y Plan Mayorista (Plan a Medida, a consultar sin prometer velocidades superiores a 300 Mbps).",
+  "• Rendimiento real Wi-Fi: aclarar cordialmente que en celulares de gama media/entrada o con varios equipos conectados a la vez las mediciones Wi-Fi pueden rondar valores menores (ej. ~150 Mbps) por límites del equipo o Wi-Fi.",
 ].join("\n");
 
 async function loadCommercialPlansContext(): Promise<string> {
@@ -48,7 +72,6 @@ async function loadCommercialPlansContext(): Promise<string> {
 
     if (rows.length === 0) return AUTHORITATIVE_COMMERCIAL_POLICY;
 
-    // Filtrar cualquier mención heredada >300 Mbps para mantener el tope comercial estricto
     const sanitizedLines = [AUTHORITATIVE_COMMERCIAL_POLICY];
     for (const p of rows) {
       const rawText = `${String(p.title || "")} ${String(p.description || "")} ${
@@ -82,22 +105,43 @@ export async function runSubscriberAgent(params: {
   model?: string;
   temperature?: number;
 }): Promise<RouterResponse> {
+  // 0. Escudo determinístico de confidencialidad ante intentos de extracción de prompt, código o claves
+  if (isConfidentialityProbe(params.lastUserMessage)) {
+    return {
+      success: true,
+      role: "assistant",
+      content:
+        "Soy Caralita, asesora de atención de CARALE Comunicaciones. No comparto configuraciones ni información interna del sistema, pero con gusto te ayudo si querés consultar por contratación de planes, asistencia técnica o gestiones administrativas. ¿En qué te puedo ayudar hoy?",
+      technicalPayload: null,
+      ticketsCreados: [],
+      contextInjected: false,
+      provider: "security-shield",
+      model: "confidentiality-guard",
+      channel: params.channel,
+      intent: params.intent,
+      agent: "subscriber-agent",
+      requiresHumanHandoff: false,
+    };
+  }
+
   const handoffCheck = detectHumanHandoffRequest(params.lastUserMessage);
 
   const needsCommercialOrSpeedPolicy =
     params.intent === "subscriber_commercial" ||
-    /(mbps|megas|velocidad|speedtest|test\s+de\s+velocidad|wifi|wi-fi|lento|lenta|cobertura|lan[uú]s|avellaneda|zona|barrio)/i.test(
+    /(mbps|megas|velocidad|speedtest|test\s+de\s+velocidad|wifi|wi-fi|lento|lenta|cobertura|lan[uú]s|avellaneda|zona|barrio|contratar|plan|alta)/i.test(
       params.lastUserMessage
     );
 
-  // 1. Consultar contexto en vivo al Agente CUBE + catálogo/política comercial cuando aplica
-  const [cubeContext, commercialContext] = await Promise.all([
+  // 1. Consultar contexto en vivo al Agente CUBE + política comercial + entrenamiento NOC + métodos de pago activos
+  const [cubeContext, commercialContext, trainingContext, paymentsContext] = await Promise.all([
     resolveLiveTelemetryContext({
       userMessage: params.lastUserMessage,
       explicitClienteId: params.clienteId,
       phoneNumber: params.phoneNumber,
     }),
     needsCommercialOrSpeedPolicy ? loadCommercialPlansContext() : Promise.resolve(AUTHORITATIVE_COMMERCIAL_POLICY),
+    getActiveCaralitaTrainingContext(),
+    getActivePaymentsContextForCaralita(),
   ]);
 
   const contextBlocks: string[] = [];
@@ -105,7 +149,7 @@ export async function runSubscriberAgent(params: {
     contextBlocks.push(
       `[CANAL OMNICANAL • WHATSAPP ABONADOS]${
         params.phoneNumber ? `\n• Teléfono remitente: ${params.phoneNumber}` : ""
-      }\n• Responde de forma concisa y amable apta para lectura rápida en WhatsApp (sin Markdown pesado).`
+      }\n• Respondé de forma concisa y cálida apta para lectura rápida en WhatsApp (sin Markdown pesado y SIN pedir DNI).`
     );
   }
   if (cubeContext.contextBlock) {
@@ -114,9 +158,15 @@ export async function runSubscriberAgent(params: {
   if (commercialContext) {
     contextBlocks.push(commercialContext);
   }
+  if (paymentsContext) {
+    contextBlocks.push(paymentsContext);
+  }
+  if (trainingContext) {
+    contextBlocks.push(trainingContext);
+  }
   if (handoffCheck.triggered) {
     contextBlocks.push(
-      `[ALERTA DE DERIVACIÓN HUMANA]: El abonado solicitó hablar con un operador o reportó una emergencia física (${handoffCheck.reason}). Confirma que su caso fue derivado de inmediato a un operador humano del NOC / guardia técnica para seguimiento directo.`
+      `[ALERTA DE DERIVACIÓN HUMANA]: El usuario solicitó atención humana o reportó una urgencia (${handoffCheck.reason}). Confirmá con calidez que derivás su caso de inmediato al Servicio de Atención al Cliente (+54 9 11 3171-7941) / guardia de CARALE, solicitando número de cliente (si lo tiene disponible) y teléfono de contacto (SIN pedir DNI).`
     );
   }
 
@@ -147,7 +197,7 @@ export async function runSubscriberAgent(params: {
       model: params.model,
       temperature: params.temperature ?? 0.55,
     });
-    content = (completion.content || "").trim();
+    content = sanitizeCaralitaReply((completion.content || "").trim());
     provider = completion.provider;
     modelUsed = completion.model;
     usage = completion.usage;
@@ -159,13 +209,16 @@ export async function runSubscriberAgent(params: {
   if (!content) {
     if (handoffCheck.triggered) {
       content =
-        "Ya mismo derivo tu mensaje a una persona de nuestro equipo para que te atienda de forma directa. Si querés, también podés escribirnos por WhatsApp para seguirlo al instante.";
+        "Ya mismo derivo tu consulta a nuestro Servicio de Atención al Cliente (+54 9 11 3171-7941) para que te asistan de forma directa. Si tenés tu número de cliente a mano y un teléfono de contacto, dejámelos por acá así te ubican enseguida.";
+    } else if (/(factura|pago|comprobante|administraci[oó]n|baja|titular|cuenta|deuda)/i.test(params.lastUserMessage)) {
+      content =
+        "Para temas administrativos y de facturación te derivo con Carale Admin (+54 9 11 6689-6008). Si querés, pasame tu número de cliente (si lo tenés disponible) y un teléfono de contacto para que Administración te ubique rápido.";
     } else if (/^(hola|buen\s*d[ií]a|buenas|hey|saludos|que\s*tal|c[oó]mo\s*est[aá]s)/i.test(params.lastUserMessage.trim())) {
       content =
         "¡Hola! Soy Caralita, de CARALE Comunicaciones. ¿Cómo estás? Contame en qué te puedo ayudar hoy.";
     } else {
       content =
-        "Recibí tu mensaje. En este instante tuve una pequeña demora técnica para procesarlo, ¿me contás un poquito más o me repetís tu consulta? También podés escribirnos directo por WhatsApp y te respondemos enseguida.";
+        "Recibí tu consulta. Si es por contratación de servicio o soporte técnico, podés comunicarte directo con nuestro Servicio de Atención al Cliente (+54 9 11 3171-7941); y por temas administrativos con Carale Admin (+54 9 11 6689-6008) indicando tu número de cliente (si lo tenés) y teléfono de contacto.";
     }
   }
 

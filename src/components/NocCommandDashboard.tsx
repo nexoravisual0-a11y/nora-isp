@@ -34,12 +34,16 @@ import {
   Server,
   Gauge,
   UserCog,
+  BookOpen,
+  Share2,
 } from "lucide-react";
 import { CaraleLogo } from "@/components/ui/CaraleLogo";
 import WhatsAppAgentQrModal from "@/components/WhatsAppAgentQrModal";
 import WhatsAppInboxModal from "@/components/WhatsAppInboxModal";
 import AdminCommercialPlansModal from "@/components/AdminCommercialPlansModal";
 import NocUsersModal, { type NocSessionUserClient } from "@/components/NocUsersModal";
+import CaralitaTrainingModal from "@/components/CaralitaTrainingModal";
+import CaraleIntegrationsModal from "@/components/CaraleIntegrationsModal";
 import NoraCopilot from "@/components/NoraCopilot";
 
 export interface NocNodeItem {
@@ -153,6 +157,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
   const [showInboxModal, setShowInboxModal] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
   const [showUsersModal, setShowUsersModal] = useState(false);
+  const [showTrainingModal, setShowTrainingModal] = useState(false);
+  const [showIntegrationsModal, setShowIntegrationsModal] = useState(false);
   const [currentUser, setCurrentUser] = useState<NocSessionUserClient | null>(null);
   const [showCopilot, setShowCopilot] = useState(false);
   const [copilotPrompt, setCopilotPrompt] = useState<string | null>(null);
@@ -457,6 +463,28 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                     type="button"
                     onClick={() => {
                       setShowConfigMenu(false);
+                      setShowTrainingModal(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 hover:bg-sky-900/60 transition text-left"
+                  >
+                    <BookOpen className="h-4 w-4 text-violet-400" />
+                    <span>Entrenamiento Caralita</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowConfigMenu(false);
+                      setShowIntegrationsModal(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 hover:bg-sky-900/60 transition text-left"
+                  >
+                    <Share2 className="h-4 w-4 text-emerald-400" />
+                    <span>Integraciones y Pagos</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowConfigMenu(false);
                       setShowPlansModal(true);
                     }}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 hover:bg-sky-900/60 transition text-left"
@@ -610,6 +638,22 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
           >
             <UserCog className="h-3 w-3 text-cyan-300" />
             <span>Usuarios y Sectores</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowTrainingModal(true)}
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/15 border border-violet-400/35 text-violet-200 text-[11px] font-bold hover:bg-violet-500/25 transition"
+          >
+            <BookOpen className="h-3 w-3 text-violet-300" />
+            <span>Entrenamiento Caralita</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowIntegrationsModal(true)}
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px] font-bold hover:bg-emerald-500/25 transition"
+          >
+            <Share2 className="h-3 w-3 text-emerald-300" />
+            <span>Integraciones y Pagos</span>
           </button>
           <button
             type="button"
@@ -1291,6 +1335,18 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
       <NocUsersModal
         isOpen={showUsersModal}
         onClose={() => setShowUsersModal(false)}
+        onNotify={showToast}
+      />
+
+      <CaralitaTrainingModal
+        isOpen={showTrainingModal}
+        onClose={() => setShowTrainingModal(false)}
+        onNotify={showToast}
+      />
+
+      <CaraleIntegrationsModal
+        isOpen={showIntegrationsModal}
+        onClose={() => setShowIntegrationsModal(false)}
         onNotify={showToast}
       />
 
