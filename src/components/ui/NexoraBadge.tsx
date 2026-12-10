@@ -23,7 +23,7 @@ export default function NexoraBadge({ variant = "inline", className = "" }: Nexo
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen]);
 
-  const storeUrl = "https://nexora-store-app.vercel.app/?mode=standalone";
+  const storeUrl = "https://nexora-store-app.vercel.app/?mode=standalone#ecosistema";
 
   return (
     <>

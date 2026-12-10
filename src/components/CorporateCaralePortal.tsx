@@ -1274,8 +1274,8 @@ export default function CorporateCaralePortal() {
         </div>
       </section>
 
-      {/* 7. Footer Corporativo CARALE + Redes Condicionales + Firma de Autoría Nexora One con QR SVG Local */}
-      <footer className="relative z-10 border-t border-slate-800/80 bg-[#030712] py-10 pb-28 sm:pb-14 px-4 sm:px-6 lg:px-8">
+      {/* 7. Footer Corporativo CARALE + Redes Condicionales + Firma de Autoría y QR SVG Local de NexoraStore */}
+      <footer className="relative z-10 border-t border-slate-800/80 bg-[#030712] pt-10 pb-28 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto space-y-8">
           {/* Fila Principal Institucional de CARALE */}
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
@@ -1328,13 +1328,13 @@ export default function CorporateCaralePortal() {
             </div>
           )}
 
-          {/* Franja Inferior de Autoría, Copyright y QR Minimalistas en SVG Local (NexoraOne & NexoraStore) */}
+          {/* Franja Inferior de Autoría, Copyright y QR Minimalista en SVG Local (NexoraStore) */}
           <div className="pt-6 border-t border-slate-800/75 flex flex-col lg:flex-row items-center justify-between gap-6">
             <div className="text-center lg:text-left space-y-1 max-w-xl">
               <p className="text-xs font-bold text-slate-300 tracking-wide">
                 Desarrollado por{" "}
                 <a
-                  href="https://nexora-one-engine.vercel.app"
+                  href="https://nexora-store-app.vercel.app/?mode=standalone#ecosistema"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-cyan-300 hover:text-cyan-200 transition"
@@ -1348,35 +1348,9 @@ export default function CorporateCaralePortal() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-3.5">
+            <div className="flex flex-wrap items-center justify-center">
               <a
-                href="https://nexora-one-engine.vercel.app"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex items-center gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/70 hover:border-cyan-400/45 px-3.5 py-2.5 transition"
-                title="Escanear o abrir NexoraOne"
-              >
-                <div className="rounded-lg bg-white p-1 shrink-0 shadow-sm">
-                  <LocalQrSvg
-                    value="https://nexora-one-engine.vercel.app"
-                    size={54}
-                    title="Código QR local hacia NexoraOne"
-                  />
-                </div>
-                <div className="text-left leading-tight">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-cyan-400 block">
-                    Plataforma
-                  </span>
-                  <span className="text-xs font-extrabold text-white group-hover:text-cyan-200 flex items-center gap-1">
-                    NexoraOne
-                    <ExternalLink className="h-3 w-3 opacity-70" />
-                  </span>
-                  <span className="text-[10px] text-slate-400 block mt-0.5">Motor IA &amp; SaaS</span>
-                </div>
-              </a>
-
-              <a
-                href="https://nexora-store-app.vercel.app/?mode=standalone"
+                href="https://nexora-store-app.vercel.app/?mode=standalone#ecosistema"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="group flex items-center gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/70 hover:border-violet-400/45 px-3.5 py-2.5 transition"
@@ -1384,14 +1358,14 @@ export default function CorporateCaralePortal() {
               >
                 <div className="rounded-lg bg-white p-1 shrink-0 shadow-sm">
                   <LocalQrSvg
-                    value="https://nexora-store-app.vercel.app/?mode=standalone"
-                    size={54}
+                    value="https://nexora-store-app.vercel.app/?mode=standalone#ecosistema"
+                    size={56}
                     title="Código QR local hacia NexoraStore"
                   />
                 </div>
                 <div className="text-left leading-tight">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-violet-300 block">
-                    Catálogo
+                    Ecosistema
                   </span>
                   <span className="text-xs font-extrabold text-white group-hover:text-violet-200 flex items-center gap-1">
                     NexoraStore
