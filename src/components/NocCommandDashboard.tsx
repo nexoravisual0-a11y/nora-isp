@@ -36,10 +36,12 @@ import {
   UserCog,
   BookOpen,
   Share2,
+  Mail,
 } from "lucide-react";
 import { CaraleLogo } from "@/components/ui/CaraleLogo";
 import WhatsAppAgentQrModal from "@/components/WhatsAppAgentQrModal";
 import WhatsAppInboxModal from "@/components/WhatsAppInboxModal";
+import EmailInboxModal from "@/components/EmailInboxModal";
 import AdminCommercialPlansModal from "@/components/AdminCommercialPlansModal";
 import NocUsersModal, { type NocSessionUserClient } from "@/components/NocUsersModal";
 import CaralitaTrainingModal from "@/components/CaralitaTrainingModal";
@@ -155,6 +157,7 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrHighlight, setQrHighlight] = useState<"public" | "tech" | null>(null);
   const [showInboxModal, setShowInboxModal] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
   const [showUsersModal, setShowUsersModal] = useState(false);
   const [showTrainingModal, setShowTrainingModal] = useState(false);
@@ -418,6 +421,15 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                   {unreadHandoff}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowEmailModal(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-slate-300 hover:text-white hover:bg-sky-900/40 text-xs font-semibold transition"
+              title="Bandeja oficial sac.carale@gmail.com"
+            >
+              <Mail className="h-3.5 w-3.5 text-sky-400" />
+              <span>Correo SAC</span>
             </button>
             <Link
               href="/tickets"
@@ -1329,6 +1341,8 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
             .catch(() => {});
         }}
       />
+
+      <EmailInboxModal isOpen={showEmailModal} onClose={() => setShowEmailModal(false)} />
 
       <AdminCommercialPlansModal isOpen={showPlansModal} onClose={() => setShowPlansModal(false)} />
 

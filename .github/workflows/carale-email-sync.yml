@@ -1,0 +1,30 @@
+name: CARALE Email Sync (Caralita / Pagos Recibidos)
+
+on:
+  schedule:
+    # Cada 30 minutos de lunes a sábado entre 11:00 y 23:30 UTC (08:00 a 20:30 hora Buenos Aires)
+    - cron: "*/30 11-23 * * 1-6"
+  workflow_dispatch:
+
+concurrency:
+  group: carale-email-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel Email Sync Endpoint
+        env:
+          SYNC_URL: ${{ secrets.CARALE_EMAIL_SYNC_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$SYNC_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Faltan secrets CARALE_EMAIL_SYNC_URL o CRON_SECRET en GitHub Actions."
+            exit 1
+          fi
+          curl --fail --silent --show-error -X POST "$SYNC_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-cron-secret: $CRON_SECRET" \
+            -d '{"maxEmails":15,"days":7}'
+          echo ""

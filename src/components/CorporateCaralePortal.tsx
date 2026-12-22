@@ -27,6 +27,7 @@ import {
   Copy,
   Check,
   Globe,
+  Mail,
 } from "lucide-react";
 import FiberShaderCanvas from "@/components/FiberShaderCanvas";
 import { CaraleBrand } from "@/components/ui/CaraleLogo";
@@ -1272,9 +1273,35 @@ export default function CorporateCaralePortal() {
             </div>
           </div>
         </div>
+        {/* Canal Oficial de Correo Electrónico (sac.carale@gmail.com) */}
+        <div className="mt-6 rounded-3xl border border-sky-500/30 bg-gradient-to-r from-slate-900/95 via-[#08192b] to-slate-950 p-6 sm:p-7 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
+              <Mail className="h-6 w-6" />
+            </div>
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                Correo Oficial de Atención al Cliente
+              </span>
+              <h3 className="font-display text-xl font-black text-white mt-0.5">
+                sac.carale@gmail.com
+              </h3>
+              <p className="text-sm text-slate-300 mt-1 max-w-2xl">
+                También podés enviarnos consultas comerciales, pedidos de soporte o comprobantes por correo electrónico. Nuestro equipo y Caralita revisan tu mensaje y te responden a la brevedad.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <a
+              href="mailto:sac.carale@gmail.com?subject=Consulta%20desde%20carale.ar"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm transition shadow-lg shadow-sky-500/20"
+            >
+              <Mail className="h-4 w-4" />
+              <span>Escribir a sac.carale@gmail.com</span>
+            </a>
+          </div>
+        </div>
       </section>
-
-      {/* 7. Footer Corporativo CARALE + Redes Condicionales + Firma de Autoría y QR SVG Local de NexoraStore */}
       <footer className="relative z-10 border-t border-slate-800/80 bg-[#030712] pt-10 pb-28 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto space-y-8">
           {/* Fila Principal Institucional de CARALE */}
@@ -1298,6 +1325,9 @@ export default function CorporateCaralePortal() {
               </a>
               <a href={adminWhatsappUrl} target="_blank" rel="noopener noreferrer" className="hover:text-cyan-300 transition">
                 Carale Admin
+              </a>
+              <a href="mailto:sac.carale@gmail.com" className="hover:text-sky-300 transition">
+                sac.carale@gmail.com
               </a>
             </div>
 

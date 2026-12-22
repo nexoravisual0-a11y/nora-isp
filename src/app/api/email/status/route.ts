@@ -1,0 +1,110 @@
+import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { NOC_COOKIE_NAME, parseNocSessionToken } from "@/lib/noc-auth";
+import { getEmailConfigStatus, verifyEmailConnection } from "@/lib/email-service";
+import {
+  getMaxAutoRepliesPerDay,
+  getPersistentSyncState,
+  setPersistentAutoReply,
+  setPersistentMoveClassified,
+  setPersistentNotifyPerInteraction,
+} from "@/lib/email-payments-store";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: Request) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(NOC_COOKIE_NAME)?.value;
+  const user = parseNocSessionToken(token);
+
+  if (!user) {
+    return NextResponse.json({ ok: false, error: "Sesión NOC requerida." }, { status: 401 });
+  }
+
+  const url = new URL(req.url);
+  const verify = url.searchParams.get("verify") === "true";
+  const syncState = await getPersistentSyncState();
+  const config = {
+    ...getEmailConfigStatus(),
+    auto_reply_enabled: syncState.auto_reply_enabled,
+    move_classified_in_gmail:
+      syncState.move_classified_in_gmail || process.env.MOVE_CLASSIFIED_IN_GMAIL === "true",
+    notify_per_interaction: syncState.notify_per_interaction,
+    auto_replies_today: syncState.auto_replies_sent_today,
+    max_auto_replies_per_day: getMaxAutoRepliesPerDay(),
+    last_sync_at: syncState.last_sync_at,
+    last_sync_summary: syncState.last_sync_summary,
+  };
+
+  if (!verify) {
+    return NextResponse.json({ ok: true, config });
+  }
+
+  const check = await verifyEmailConnection();
+  return NextResponse.json({
+    ok: check.ok,
+    config,
+    verification: check,
+  });
+}
+
+export async function PUT(req: NextRequest) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(NOC_COOKIE_NAME)?.value;
+  const user = parseNocSessionToken(token);
+
+  if (!user) {
+    return NextResponse.json({ ok: false, error: "Sesión NOC requerida." }, { status: 401 });
+  }
+
+  try {
+    const body = await req.json();
+    const hasAutoReply = typeof body?.auto_reply_enabled === "boolean";
+    const hasMoveGmail = typeof body?.move_classified_in_gmail === "boolean";
+    const hasNotify = typeof body?.notify_per_interaction === "boolean";
+
+    if (!hasAutoReply && !hasMoveGmail && !hasNotify) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Enviá auto_reply_enabled, move_classified_in_gmail o notify_per_interaction (boolean).",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (hasAutoReply) {
+      await setPersistentAutoReply(body.auto_reply_enabled);
+    }
+    if (hasMoveGmail) {
+      await setPersistentMoveClassified(body.move_classified_in_gmail);
+    }
+    if (hasNotify) {
+      await setPersistentNotifyPerInteraction(body.notify_per_interaction);
+    }
+
+    const syncState = await getPersistentSyncState();
+    const config = {
+      ...getEmailConfigStatus(),
+      auto_reply_enabled: syncState.auto_reply_enabled,
+      move_classified_in_gmail: syncState.move_classified_in_gmail,
+      notify_per_interaction: syncState.notify_per_interaction,
+      auto_replies_today: syncState.auto_replies_sent_today,
+      max_auto_replies_per_day: getMaxAutoRepliesPerDay(),
+    };
+
+    return NextResponse.json({
+      ok: true,
+      config,
+      auto_reply_enabled: syncState.auto_reply_enabled,
+      move_classified_in_gmail: syncState.move_classified_in_gmail,
+      notify_per_interaction: syncState.notify_per_interaction,
+    });
+  } catch (err) {
+    console.error("[API /api/email/status PUT]:", err);
+    return NextResponse.json(
+      { ok: false, error: "No pudimos actualizar la configuración de correo." },
+      { status: 500 }
+    );
+  }
+}
