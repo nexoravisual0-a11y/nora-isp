@@ -4,6 +4,7 @@ import { NOC_COOKIE_NAME, parseNocSessionToken } from "@/lib/noc-auth";
 import { runGuardedEmailSync } from "@/lib/email-sync-engine";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function isAuthorizedByCronSecret(req: NextRequest): boolean {
   const configured = process.env.CRON_SECRET?.trim();

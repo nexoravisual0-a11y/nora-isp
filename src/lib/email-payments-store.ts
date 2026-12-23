@@ -144,6 +144,11 @@ export async function ensureEmailTables(): Promise<void> {
   `;
 
   await sql`
+    CREATE INDEX IF NOT EXISTS idx_carale_email_payments_received_at
+    ON carale_email_payments (received_at DESC)
+  `;
+
+  await sql`
     CREATE TABLE IF NOT EXISTS carale_email_triage (
       id SERIAL PRIMARY KEY,
       uid INTEGER,
@@ -174,6 +179,10 @@ export async function ensureEmailTables(): Promise<void> {
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS bounce_reason TEXT`;
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS gmail_label TEXT`;
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ`;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_carale_email_triage_received_at
+    ON carale_email_triage (received_at DESC)
+  `;
 
   schemaInitialized = true;
 }

@@ -112,6 +112,9 @@ function createSmtpTransport() {
     host: c.smtpHost,
     port: c.smtpPort,
     secure: true,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: {
       user: c.user,
       pass: c.pass,
@@ -129,6 +132,9 @@ function createImapClient() {
     host: c.imapHost,
     port: c.imapPort,
     secure: true,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: {
       user: c.user,
       pass: c.pass,
@@ -159,21 +165,30 @@ export async function verifyEmailConnection(): Promise<{
   let imapOk = false;
   const errors: string[] = [];
 
+  const transporter = createSmtpTransport();
   try {
-    const transporter = createSmtpTransport();
     await transporter.verify();
     smtpOk = true;
   } catch (err) {
     errors.push(`SMTP: ${err instanceof Error ? err.message : "Error de conexión"}`);
+  } finally {
+    transporter.close();
   }
 
   const client = createImapClient();
+  let imapConnected = false;
   try {
     await client.connect();
-    await client.logout();
+    imapConnected = true;
     imapOk = true;
   } catch (err) {
     errors.push(`IMAP: ${err instanceof Error ? err.message : "Error de conexión"}`);
+  } finally {
+    if (imapConnected) {
+      await client.logout().catch(() => {
+        client.close();
+      });
+    }
   }
 
   return {
@@ -195,10 +210,13 @@ export async function fetchInboxEmails(options?: {
   const unseenOnly = Boolean(options?.unseenOnly);
 
   const client = createImapClient();
-  await client.connect();
-
-  const lock = await client.getMailboxLock(folder);
+  let connected = false;
   try {
+    await client.connect();
+    connected = true;
+
+    const lock = await client.getMailboxLock(folder);
+    try {
     const status = await client.status(folder, { messages: true, unseen: true });
     const total = status && typeof status === "object" ? status.messages ?? 0 : 0;
     const unseen = status && typeof status === "object" ? status.unseen ?? 0 : 0;
@@ -299,9 +317,15 @@ export async function fetchInboxEmails(options?: {
     emails.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
     return { emails, total, unseen, folder };
+    } finally {
+      lock.release();
+    }
   } finally {
-    lock.release();
-    await client.logout().catch(() => {});
+    if (connected) {
+      await client.logout().catch(() => {
+        client.close();
+      });
+    }
   }
 }
 
@@ -327,22 +351,26 @@ export async function sendEmail(input: SendEmailInput): Promise<{
     </div>
     `.trim();
 
-  const info = await transporter.sendMail({
-    from: `"CARALE Comunicaciones — Atención al Cliente" <${c.user}>`,
-    to: input.to,
-    subject: input.subject,
-    text: input.text,
-    html: htmlBody,
-    replyTo: input.replyTo || c.user,
-    inReplyTo: input.inReplyTo,
-    references: input.references,
-  });
+  try {
+    const info = await transporter.sendMail({
+      from: `"CARALE Comunicaciones — Atención al Cliente" <${c.user}>`,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      html: htmlBody,
+      replyTo: input.replyTo || c.user,
+      inReplyTo: input.inReplyTo,
+      references: input.references,
+    });
 
-  return {
-    ok: true,
-    messageId: info.messageId,
-    accepted: (info.accepted || []).map(String),
-  };
+    return {
+      ok: true,
+      messageId: info.messageId,
+      accepted: (info.accepted || []).map(String),
+    };
+  } finally {
+    transporter.close();
+  }
 }
 
 export async function draftCaralitaEmailReply(params: {

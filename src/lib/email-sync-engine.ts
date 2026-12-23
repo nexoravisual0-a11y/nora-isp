@@ -246,10 +246,18 @@ export async function runGuardedEmailSync(options?: {
     secure: true,
     auth: { user, pass },
     logger: false,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
+
+  const runStartedAt = Date.now();
+  const SOFT_TIME_BUDGET_MS = 45_000;
+  let connected = false;
 
   try {
     await client.connect();
+    connected = true;
     if (moveInGmail) {
       await ensureGmailMailboxes(client);
     }
@@ -282,6 +290,10 @@ export async function runGuardedEmailSync(options?: {
           { uid: true, envelope: true, source: true },
           { uid: true }
         )) {
+          if (Date.now() - runStartedAt > SOFT_TIME_BUDGET_MS) {
+            remaining++;
+            continue;
+          }
           const fallbackMsgId = `uid-${msg.uid}@sac.carale.local`;
           const rawMsgId = msg.envelope?.messageId || fallbackMsgId;
 
@@ -407,8 +419,11 @@ export async function runGuardedEmailSync(options?: {
             });
 
             // Auto-respuesta acotada SOLO para respuesta_sin_comprobante cuando auto_reply_enabled === true
+            const isWithinWindow =
+              Date.now() - new Date(receivedAt).getTime() <= windowDays * 24 * 60 * 60 * 1000;
             if (
               state.auto_reply_enabled &&
+              isWithinWindow &&
               flowType === "respuesta_sin_comprobante" &&
               proposedReply &&
               !NO_AUTO_REPLY_FROM_REGEX.test(fromEmail) &&
@@ -475,7 +490,6 @@ export async function runGuardedEmailSync(options?: {
       }
     } finally {
       lock.release();
-      await client.logout().catch(() => {});
     }
 
     const summary = {
@@ -539,5 +553,11 @@ export async function runGuardedEmailSync(options?: {
       flows,
       error: err instanceof Error ? err.message : "Error durante la sincronización IMAP.",
     };
+  } finally {
+    if (connected) {
+      await client.logout().catch(() => {
+        client.close();
+      });
+    }
   }
 }
