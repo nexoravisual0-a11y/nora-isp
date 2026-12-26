@@ -68,6 +68,11 @@ export interface EmailSyncState {
   max_auto_replies_per_day: number;
   auto_replies_sent_today: number;
   auto_replies_date: string | null;
+  business_hours_only: boolean;
+  business_hour_start: number;
+  business_hour_end: number;
+  business_timezone: string;
+  admin_limit_alert_sent_date: string | null;
   sync_window_from: string | null;
   lookback_days: number;
   unread_only: boolean;
@@ -86,9 +91,14 @@ const memorySyncState: EmailSyncState = {
   auto_reply_enabled: false,
   move_classified_in_gmail: false,
   notify_per_interaction: false,
-  max_auto_replies_per_day: 10,
+  max_auto_replies_per_day: 50,
   auto_replies_sent_today: 0,
   auto_replies_date: null,
+  business_hours_only: true,
+  business_hour_start: 10,
+  business_hour_end: 18,
+  business_timezone: "America/Argentina/Buenos_Aires",
+  admin_limit_alert_sent_date: null,
   sync_window_from: null,
   lookback_days: 3,
   unread_only: true,
@@ -184,7 +194,12 @@ export async function ensureEmailTables(): Promise<void> {
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS email_sync_enabled BOOLEAN NOT NULL DEFAULT TRUE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS move_classified_in_gmail BOOLEAN NOT NULL DEFAULT FALSE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS notify_per_interaction BOOLEAN NOT NULL DEFAULT FALSE`;
-  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS max_auto_replies_per_day INTEGER NOT NULL DEFAULT 10`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS max_auto_replies_per_day INTEGER NOT NULL DEFAULT 50`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS business_hours_only BOOLEAN NOT NULL DEFAULT TRUE`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS business_hour_start INTEGER NOT NULL DEFAULT 10`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS business_hour_end INTEGER NOT NULL DEFAULT 18`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS business_timezone TEXT NOT NULL DEFAULT 'America/Argentina/Buenos_Aires'`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS admin_limit_alert_sent_date TEXT`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS sync_window_from TIMESTAMPTZ`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS lookback_days INTEGER NOT NULL DEFAULT 3`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS unread_only BOOLEAN NOT NULL DEFAULT TRUE`;
@@ -207,8 +222,35 @@ export function getTodayDateKey(): string {
 }
 
 export function getMaxAutoRepliesPerDay(): number {
-  const raw = Number(process.env.MAX_AUTO_REPLIES_PER_DAY || "10");
-  return Number.isFinite(raw) && raw > 0 ? Math.min(Math.floor(raw), 450) : 10;
+  const raw = Number(process.env.MAX_AUTO_REPLIES_PER_DAY || "50");
+  return Number.isFinite(raw) && raw > 0 ? Math.min(Math.max(Math.floor(raw), 10), 100) : 50;
+}
+
+export function isWithinBusinessHours(
+  hourStart = 10,
+  hourEnd = 18,
+  timezone = "America/Argentina/Buenos_Aires"
+): { within: boolean; currentHour: number } {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      hour: "numeric",
+      hour12: false,
+    }).formatToParts(new Date());
+    const hourPart = parts.find((p) => p.type === "hour")?.value;
+    const currentHour = Number(hourPart ?? "0") % 24;
+    return {
+      within: currentHour >= hourStart && currentHour < hourEnd,
+      currentHour,
+    };
+  } catch {
+    // Fallback a UTC-3 (Argentina) si la zona horaria falla
+    const currentHour = (new Date().getUTCHours() + 21) % 24;
+    return {
+      within: currentHour >= hourStart && currentHour < hourEnd,
+      currentHour,
+    };
+  }
 }
 
 export async function getPersistentSyncState(): Promise<EmailSyncState> {
@@ -221,8 +263,10 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
   const rows = await sql`
     SELECT last_uid, last_message_id, sync_in_progress_until, email_sync_enabled,
            auto_reply_enabled, move_classified_in_gmail, notify_per_interaction,
-           max_auto_replies_per_day, auto_replies_sent_today,
-           auto_replies_date, sync_window_from, lookback_days, unread_only,
+           max_auto_replies_per_day, auto_replies_sent_today, auto_replies_date,
+           business_hours_only, business_hour_start, business_hour_end,
+           business_timezone, admin_limit_alert_sent_date,
+           sync_window_from, lookback_days, unread_only,
            last_sync_at, last_sync_summary
     FROM carale_email_sync_state
     WHERE id = 1
@@ -241,6 +285,11 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
       max_auto_replies_per_day: getMaxAutoRepliesPerDay(),
       auto_replies_sent_today: 0,
       auto_replies_date: today,
+      business_hours_only: true,
+      business_hour_start: 10,
+      business_hour_end: 18,
+      business_timezone: "America/Argentina/Buenos_Aires",
+      admin_limit_alert_sent_date: null,
       sync_window_from: null,
       lookback_days: 3,
       unread_only: true,
@@ -252,6 +301,8 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
   const sentToday = storedDate === today ? Number(row.auto_replies_sent_today || 0) : 0;
   const dbMaxReplies = Number(row.max_auto_replies_per_day);
   const dbLookback = Number(row.lookback_days);
+  const dbStart = Number(row.business_hour_start);
+  const dbEnd = Number(row.business_hour_end);
   return {
     last_uid: Number(row.last_uid || 0),
     last_message_id: row.last_message_id ? String(row.last_message_id) : null,
@@ -264,10 +315,15 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
     notify_per_interaction: Boolean(row.notify_per_interaction),
     max_auto_replies_per_day:
       Number.isFinite(dbMaxReplies) && dbMaxReplies > 0
-        ? Math.min(Math.floor(dbMaxReplies), 450)
+        ? Math.min(Math.max(Math.floor(dbMaxReplies), 10), 100)
         : getMaxAutoRepliesPerDay(),
     auto_replies_sent_today: sentToday,
     auto_replies_date: storedDate,
+    business_hours_only: row.business_hours_only !== undefined ? Boolean(row.business_hours_only) : true,
+    business_hour_start: Number.isFinite(dbStart) ? Math.min(Math.max(Math.floor(dbStart), 0), 23) : 10,
+    business_hour_end: Number.isFinite(dbEnd) ? Math.min(Math.max(Math.floor(dbEnd), 1), 24) : 18,
+    business_timezone: row.business_timezone ? String(row.business_timezone) : "America/Argentina/Buenos_Aires",
+    admin_limit_alert_sent_date: row.admin_limit_alert_sent_date ? String(row.admin_limit_alert_sent_date) : null,
     sync_window_from: row.sync_window_from ? new Date(row.sync_window_from).toISOString() : null,
     lookback_days: Number.isFinite(dbLookback) && dbLookback > 0 ? Math.min(Math.floor(dbLookback), 3) : 3,
     unread_only: row.unread_only !== undefined ? Boolean(row.unread_only) : true,
@@ -276,12 +332,34 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
   };
 }
 
+export async function markAdminLimitAlertSentToday(): Promise<boolean> {
+  const today = getTodayDateKey();
+  if (isDemoMode) {
+    if (memorySyncState.admin_limit_alert_sent_date === today) return false;
+    memorySyncState.admin_limit_alert_sent_date = today;
+    return true;
+  }
+  await ensureEmailTables();
+  const rows = await sql`
+    UPDATE carale_email_sync_state
+    SET admin_limit_alert_sent_date = ${today}, updated_at = NOW()
+    WHERE id = 1
+      AND (admin_limit_alert_sent_date IS NULL OR admin_limit_alert_sent_date <> ${today})
+    RETURNING id
+  `;
+  return rows.length > 0;
+}
+
 export async function updatePersistentEmailSettings(partial: {
   email_sync_enabled?: boolean;
   auto_reply_enabled?: boolean;
   move_classified_in_gmail?: boolean;
   notify_per_interaction?: boolean;
   max_auto_replies_per_day?: number;
+  business_hours_only?: boolean;
+  business_hour_start?: number;
+  business_hour_end?: number;
+  business_timezone?: string;
 }): Promise<EmailSyncState> {
   if (isDemoMode) {
     if (typeof partial.email_sync_enabled === "boolean") {
@@ -296,14 +374,26 @@ export async function updatePersistentEmailSettings(partial: {
     if (typeof partial.notify_per_interaction === "boolean") {
       memorySyncState.notify_per_interaction = partial.notify_per_interaction;
     }
+    if (typeof partial.business_hours_only === "boolean") {
+      memorySyncState.business_hours_only = partial.business_hours_only;
+    }
+    if (typeof partial.business_hour_start === "number" && Number.isFinite(partial.business_hour_start)) {
+      memorySyncState.business_hour_start = Math.min(Math.max(Math.floor(partial.business_hour_start), 0), 23);
+    }
+    if (typeof partial.business_hour_end === "number" && Number.isFinite(partial.business_hour_end)) {
+      memorySyncState.business_hour_end = Math.min(Math.max(Math.floor(partial.business_hour_end), 1), 24);
+    }
+    if (typeof partial.business_timezone === "string" && partial.business_timezone.trim()) {
+      memorySyncState.business_timezone = partial.business_timezone.trim();
+    }
     if (
       typeof partial.max_auto_replies_per_day === "number" &&
       Number.isFinite(partial.max_auto_replies_per_day) &&
       partial.max_auto_replies_per_day > 0
     ) {
       memorySyncState.max_auto_replies_per_day = Math.min(
-        Math.floor(partial.max_auto_replies_per_day),
-        450
+        Math.max(Math.floor(partial.max_auto_replies_per_day), 10),
+        100
       );
     }
     return getPersistentSyncState();
@@ -327,11 +417,27 @@ export async function updatePersistentEmailSettings(partial: {
     typeof partial.notify_per_interaction === "boolean"
       ? partial.notify_per_interaction
       : current.notify_per_interaction;
+  const nextBusinessOnly =
+    typeof partial.business_hours_only === "boolean"
+      ? partial.business_hours_only
+      : current.business_hours_only;
+  const nextStart =
+    typeof partial.business_hour_start === "number" && Number.isFinite(partial.business_hour_start)
+      ? Math.min(Math.max(Math.floor(partial.business_hour_start), 0), 23)
+      : current.business_hour_start;
+  const nextEnd =
+    typeof partial.business_hour_end === "number" && Number.isFinite(partial.business_hour_end)
+      ? Math.min(Math.max(Math.floor(partial.business_hour_end), 1), 24)
+      : current.business_hour_end;
+  const nextTz =
+    typeof partial.business_timezone === "string" && partial.business_timezone.trim()
+      ? partial.business_timezone.trim()
+      : current.business_timezone;
   const nextMaxReplies =
     typeof partial.max_auto_replies_per_day === "number" &&
     Number.isFinite(partial.max_auto_replies_per_day) &&
     partial.max_auto_replies_per_day > 0
-      ? Math.min(Math.floor(partial.max_auto_replies_per_day), 450)
+      ? Math.min(Math.max(Math.floor(partial.max_auto_replies_per_day), 10), 100)
       : current.max_auto_replies_per_day;
 
   await sql`
@@ -341,6 +447,10 @@ export async function updatePersistentEmailSettings(partial: {
         move_classified_in_gmail = ${nextMoveGmail},
         notify_per_interaction = ${nextNotify},
         max_auto_replies_per_day = ${nextMaxReplies},
+        business_hours_only = ${nextBusinessOnly},
+        business_hour_start = ${nextStart},
+        business_hour_end = ${nextEnd},
+        business_timezone = ${nextTz},
         updated_at = NOW()
     WHERE id = 1
   `;

@@ -10,6 +10,8 @@ import {
   hasMessageBeenReplied,
   incrementAutoRepliesToday,
   isMessageAlreadyProcessed,
+  isWithinBusinessHours,
+  markAdminLimitAlertSentToday,
   markTriageReplied,
   releaseSyncLock,
   upsertPaymentReceipt,
@@ -19,6 +21,7 @@ import {
 } from "@/lib/email-payments-store";
 
 export const MAX_EMAILS_PER_RUN = 15;
+export const MAX_SMTP_SENDS_PER_RUN = 10;
 export const LOOKBACK_DAYS = 3;
 export const SYNC_LOCK_TTL_SECONDS = 120;
 
@@ -68,6 +71,7 @@ const BOUNCE_SUBJECT_REGEX =
 const DEBT_NOTICE_REGEX = /(aviso\s*saldo\s*deudor|saldo\s*deudor|deuda|factura|vencimiento)/i;
 const PAYMENT_KEYWORD_REGEX =
   /(comprobante|transferencia|pago|pagu[eé]|abon[eé]|mercado\s*pago|cbu|alias|dep[oó]sito|recibo)/i;
+const URGENCY_KEYWORD_REGEX = /(corte|sin\s*servicio|urgente|baja|reclamo)/i;
 
 function getImapCredentials() {
   const user = (process.env.GMAIL_USER || "sac.carale@gmail.com").trim();
@@ -196,6 +200,12 @@ export async function runGuardedEmailSync(options?: {
   const state = await getPersistentSyncState();
   const moveInGmail = state.move_classified_in_gmail;
   const maxAutoRepliesPerDay = state.max_auto_replies_per_day || getMaxAutoRepliesPerDay();
+  const businessHours = isWithinBusinessHours(
+    state.business_hour_start,
+    state.business_hour_end,
+    state.business_timezone
+  );
+  const canSendInCurrentHour = !state.business_hours_only || businessHours.within;
   let autoRepliesToday = state.auto_replies_sent_today;
   let autoRepliesSentInRun = 0;
 
@@ -444,7 +454,27 @@ export async function runGuardedEmailSync(options?: {
               flows.otro++;
             }
 
+            const isUrgentMessage = !isBounce && !hasReceiptAttachment && URGENCY_KEYWORD_REGEX.test(combinedText);
+            if (isUrgentMessage && !proposedReply) {
+              proposedAction =
+                "Mensaje de máxima urgencia (corte/sin servicio/baja/reclamo). Priorizar atención y derivar a Administración / Guardia NOC.";
+              proposedReply = `Hola, gracias por comunicarte con CARALE Comunicaciones.\n\nRecibimos tu mensaje con prioridad y ya lo derivamos a nuestro equipo de Administración / Soporte para atenderlo a la brevedad. Si necesitás asistencia inmediata, podés escribirnos por WhatsApp al +54 9 11 6689-6008 indicando tu nombre y número de cliente.\n\nSaludos,\nCaralita — CARALE Comunicaciones`;
+            }
+
             const targetLabel = GMAIL_LABELS[flowType];
+            const isEligibleForAutoReply =
+              flowType === "respuesta_sin_comprobante" || isUrgentMessage;
+            const limitReached = autoRepliesToday >= maxAutoRepliesPerDay;
+
+            let triageStatus = "pendiente";
+            if (state.auto_reply_enabled && isEligibleForAutoReply) {
+              if (!canSendInCurrentHour) {
+                triageStatus = "Pendiente Administración (fuera de horario)";
+              } else if (limitReached) {
+                triageStatus = "Pendiente Administración (tope diario)";
+                await markAdminLimitAlertSentToday().catch(() => {});
+              }
+            }
 
             // Guardar en Postgres antes de cualquier etiquetado/movimiento en Gmail
             await upsertTriageRecord({
@@ -459,20 +489,23 @@ export async function runGuardedEmailSync(options?: {
               bounced_recipient: bouncedRecipient,
               bounce_reason: bounceReason,
               gmail_label: targetLabel,
-              status: "pendiente",
+              status: triageStatus,
             });
 
-            // Auto-respuesta acotada SOLO para respuesta_sin_comprobante cuando auto_reply_enabled === true
+            // Auto-respuesta acotada SOLO dentro de horario laboral (10-18 hs AR), ventana 3 días,
+            // tope diario y máximo 10 envíos SMTP por corrida del cron
             const isWithinWindow =
               Date.now() - new Date(receivedAt).getTime() <= windowDays * 24 * 60 * 60 * 1000;
             if (
               state.auto_reply_enabled &&
+              canSendInCurrentHour &&
               isWithinWindow &&
-              flowType === "respuesta_sin_comprobante" &&
+              isEligibleForAutoReply &&
               proposedReply &&
               !NO_AUTO_REPLY_FROM_REGEX.test(fromEmail) &&
               fromEmail.includes("@") &&
-              autoRepliesToday < maxAutoRepliesPerDay
+              autoRepliesToday < maxAutoRepliesPerDay &&
+              autoRepliesSentInRun < MAX_SMTP_SENDS_PER_RUN
             ) {
               const alreadyReplied = await hasMessageBeenReplied(messageId);
               if (!alreadyReplied) {
@@ -490,6 +523,9 @@ export async function runGuardedEmailSync(options?: {
                   await markTriageReplied(messageId);
                   autoRepliesToday = await incrementAutoRepliesToday();
                   autoRepliesSentInRun++;
+                  if (autoRepliesToday >= maxAutoRepliesPerDay) {
+                    await markAdminLimitAlertSentToday().catch(() => {});
+                  }
                 } catch {
                   // Si falla SMTP, no frena el lote ni marca replied_at
                 }

@@ -110,7 +110,11 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   const [notifyPerInteraction, setNotifyPerInteraction] = useState(false);
   const [togglingNotify, setTogglingNotify] = useState(false);
   const [autoRepliesToday, setAutoRepliesToday] = useState(0);
-  const [maxAutoRepliesPerDay, setMaxAutoRepliesPerDay] = useState(10);
+  const [maxAutoRepliesPerDay, setMaxAutoRepliesPerDay] = useState(50);
+  const [businessHoursOnly, setBusinessHoursOnly] = useState(true);
+  const [businessHourStart, setBusinessHourStart] = useState(10);
+  const [businessHourEnd, setBusinessHourEnd] = useState(18);
+  const [withinBusinessHours, setWithinBusinessHours] = useState(true);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [syncWindowFrom, setSyncWindowFrom] = useState<string | null>(null);
 
@@ -193,6 +197,18 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         }
         if (typeof sData?.config?.max_auto_replies_per_day === "number") {
           setMaxAutoRepliesPerDay(sData.config.max_auto_replies_per_day);
+        }
+        if (typeof sData?.config?.business_hours_only === "boolean") {
+          setBusinessHoursOnly(sData.config.business_hours_only);
+        }
+        if (typeof sData?.config?.business_hour_start === "number") {
+          setBusinessHourStart(sData.config.business_hour_start);
+        }
+        if (typeof sData?.config?.business_hour_end === "number") {
+          setBusinessHourEnd(sData.config.business_hour_end);
+        }
+        if (typeof sData?.config?.within_business_hours === "boolean") {
+          setWithinBusinessHours(sData.config.within_business_hours);
         }
         if (typeof sData?.config?.last_sync_at === "string") {
           setLastSyncAt(sData.config.last_sync_at);
@@ -561,20 +577,37 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
 
           <div className="flex items-center gap-2 flex-wrap">
             {/* Badge de estado de lanzamiento en vivo */}
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold uppercase tracking-wide ${
-                autoReplyEnabled
-                  ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-200"
-                  : "bg-amber-500/15 border-amber-400/50 text-amber-200"
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  autoReplyEnabled ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
-                }`}
-              />
-              {autoReplyEnabled ? "EN VIVO" : "MODO PRUEBA (solo lectura)"}
-            </span>
+            {(() => {
+              const isPausedAfterHours = autoReplyEnabled && businessHoursOnly && !withinBusinessHours;
+              const startLabel = `${String(businessHourStart).padStart(2, "0")}:00`;
+              const endLabel = `${String(businessHourEnd).padStart(2, "0")}:00`;
+              return (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold uppercase tracking-wide ${
+                    !autoReplyEnabled
+                      ? "bg-amber-500/15 border-amber-400/50 text-amber-200"
+                      : isPausedAfterHours
+                      ? "bg-sky-500/15 border-sky-400/50 text-sky-200"
+                      : "bg-emerald-500/20 border-emerald-400/60 text-emerald-200"
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      !autoReplyEnabled
+                        ? "bg-amber-400"
+                        : isPausedAfterHours
+                        ? "bg-sky-400"
+                        : "bg-emerald-400 animate-pulse"
+                    }`}
+                  />
+                  {!autoReplyEnabled
+                    ? "MODO PRUEBA (solo lectura)"
+                    : isPausedAfterHours
+                    ? `PAUSADO · Fuera de horario (próximo inicio ${startLabel} hs)`
+                    : `EN VIVO (${startLabel} a ${endLabel} hs)`}
+                </span>
+              );
+            })()}
 
             <button
               type="button"
@@ -669,38 +702,72 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         </div>
 
         {/* Banner de estado de lanzamiento en vivo */}
-        <div
-          className={`px-5 py-2 border-b flex items-center justify-between gap-3 flex-wrap text-xs ${
-            autoReplyEnabled
-              ? "bg-emerald-950/60 border-emerald-500/35 text-emerald-100"
-              : "bg-amber-950/50 border-amber-500/35 text-amber-100"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
-                autoReplyEnabled
-                  ? "bg-emerald-500/25 border-emerald-400/60 text-emerald-200"
-                  : "bg-amber-500/25 border-amber-400/60 text-amber-200"
+        {(() => {
+          const isPausedAfterHours = autoReplyEnabled && businessHoursOnly && !withinBusinessHours;
+          const startLabel = `${String(businessHourStart).padStart(2, "0")}:00`;
+          const endLabel = `${String(businessHourEnd).padStart(2, "0")}:00`;
+          return (
+            <div
+              className={`px-5 py-2 border-b flex items-center justify-between gap-3 flex-wrap text-xs ${
+                !autoReplyEnabled
+                  ? "bg-amber-950/50 border-amber-500/35 text-amber-100"
+                  : isPausedAfterHours
+                  ? "bg-sky-950/50 border-sky-500/35 text-sky-100"
+                  : "bg-emerald-950/60 border-emerald-500/35 text-emerald-100"
               }`}
             >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  autoReplyEnabled ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
-                }`}
-              />
-              {autoReplyEnabled ? "EN VIVO" : "MODO PRUEBA (solo lectura)"}
-            </span>
-            <span className="text-slate-200">
-              {autoReplyEnabled
-                ? "Caralita está respondiendo automáticamente correos sin comprobante (con tope diario activo)."
-                : "Caralita clasifica correos en Neon Postgres sin responder ni mover mensajes en Gmail."}
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                    !autoReplyEnabled
+                      ? "bg-amber-500/25 border-amber-400/60 text-amber-200"
+                      : isPausedAfterHours
+                      ? "bg-sky-500/25 border-sky-400/60 text-sky-200"
+                      : "bg-emerald-500/25 border-emerald-400/60 text-emerald-200"
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      !autoReplyEnabled
+                        ? "bg-amber-400"
+                        : isPausedAfterHours
+                        ? "bg-sky-400"
+                        : "bg-emerald-400 animate-pulse"
+                    }`}
+                  />
+                  {!autoReplyEnabled
+                    ? "MODO PRUEBA (solo lectura)"
+                    : isPausedAfterHours
+                    ? `PAUSADO · Fuera de horario (próximo inicio ${startLabel} hs)`
+                    : `EN VIVO (${startLabel} a ${endLabel} hs)`}
+                </span>
+                <span className="text-slate-200">
+                  {!autoReplyEnabled
+                    ? "Caralita clasifica correos en Neon Postgres sin responder ni mover mensajes en Gmail."
+                    : isPausedAfterHours
+                    ? "Los correos recibidos fuera de horario se guardan como Pendiente Administración sin enviar SMTP."
+                    : "Caralita responde automáticamente sin comprobante y urgencias dentro del horario laboral."}
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-300">
+                Carpetas Gmail: <strong>{moveInGmailEnabled ? "ON" : "OFF"}</strong>
+              </span>
+            </div>
+          );
+        })()}
+
+        {/* Banner de tope diario alcanzado */}
+        {autoRepliesToday >= maxAutoRepliesPerDay && (
+          <div className="px-5 py-2 border-b border-rose-500/40 bg-rose-950/60 text-rose-100 text-xs flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+            <span>
+              <strong>
+                Tope diario alcanzado ({autoRepliesToday}/{maxAutoRepliesPerDay}).
+              </strong>{" "}
+              Respuestas automáticas pausadas hasta mañana — revisar pendientes en Administración.
             </span>
           </div>
-          <span className="text-[11px] text-slate-300">
-            Carpetas Gmail: <strong>{moveInGmailEnabled ? "ON" : "OFF"}</strong>
-          </span>
-        </div>
+        )}
 
         {/* Tabs */}
         <div

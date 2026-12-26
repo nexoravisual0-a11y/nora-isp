@@ -3,7 +3,9 @@ import { cookies } from "next/headers";
 import { NOC_COOKIE_NAME, parseNocSessionToken } from "@/lib/noc-auth";
 import {
   getPersistentSyncState,
+  isWithinBusinessHours,
   updatePersistentEmailSettings,
+  type EmailSyncState,
 } from "@/lib/email-payments-store";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +16,30 @@ async function requireNocUser() {
   return parseNocSessionToken(token);
 }
 
+function serializeSettings(state: EmailSyncState) {
+  const bh = isWithinBusinessHours(
+    state.business_hour_start,
+    state.business_hour_end,
+    state.business_timezone
+  );
+  return {
+    email_sync_enabled: state.email_sync_enabled,
+    auto_reply_enabled: state.auto_reply_enabled,
+    move_classified_in_gmail: state.move_classified_in_gmail,
+    notify_per_interaction: state.notify_per_interaction,
+    max_auto_replies_per_day: state.max_auto_replies_per_day,
+    auto_replies_sent_today: state.auto_replies_sent_today,
+    business_hours_only: state.business_hours_only,
+    business_hour_start: state.business_hour_start,
+    business_hour_end: state.business_hour_end,
+    business_timezone: state.business_timezone,
+    admin_limit_alert_sent_date: state.admin_limit_alert_sent_date,
+    within_business_hours: bh.within,
+    current_business_hour: bh.currentHour,
+    last_sync_at: state.last_sync_at,
+  };
+}
+
 export async function GET() {
   const user = await requireNocUser();
   if (!user) {
@@ -22,18 +48,7 @@ export async function GET() {
 
   try {
     const state = await getPersistentSyncState();
-    return NextResponse.json({
-      ok: true,
-      settings: {
-        email_sync_enabled: state.email_sync_enabled,
-        auto_reply_enabled: state.auto_reply_enabled,
-        move_classified_in_gmail: state.move_classified_in_gmail,
-        notify_per_interaction: state.notify_per_interaction,
-        max_auto_replies_per_day: state.max_auto_replies_per_day,
-        auto_replies_sent_today: state.auto_replies_sent_today,
-        last_sync_at: state.last_sync_at,
-      },
-    });
+    return NextResponse.json({ ok: true, settings: serializeSettings(state) });
   } catch (err) {
     console.error("[API /api/email/settings GET]:", err);
     return NextResponse.json(
@@ -57,6 +72,10 @@ export async function PATCH(req: NextRequest) {
       move_classified_in_gmail?: boolean;
       notify_per_interaction?: boolean;
       max_auto_replies_per_day?: number;
+      business_hours_only?: boolean;
+      business_hour_start?: number;
+      business_hour_end?: number;
+      business_timezone?: string;
     } = {};
 
     if (typeof body?.email_sync_enabled === "boolean") {
@@ -78,31 +97,28 @@ export async function PATCH(req: NextRequest) {
     ) {
       partial.max_auto_replies_per_day = body.max_auto_replies_per_day;
     }
+    if (typeof body?.business_hours_only === "boolean") {
+      partial.business_hours_only = body.business_hours_only;
+    }
+    if (typeof body?.business_hour_start === "number" && Number.isFinite(body.business_hour_start)) {
+      partial.business_hour_start = body.business_hour_start;
+    }
+    if (typeof body?.business_hour_end === "number" && Number.isFinite(body.business_hour_end)) {
+      partial.business_hour_end = body.business_hour_end;
+    }
+    if (typeof body?.business_timezone === "string" && body.business_timezone.trim()) {
+      partial.business_timezone = body.business_timezone.trim();
+    }
 
     if (Object.keys(partial).length === 0) {
       return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "Enviá al menos un campo válido (email_sync_enabled, auto_reply_enabled, move_classified_in_gmail, notify_per_interaction o max_auto_replies_per_day).",
-        },
+        { ok: false, error: "Enviá al menos un campo de configuración válido." },
         { status: 400 }
       );
     }
 
     const updated = await updatePersistentEmailSettings(partial);
-    return NextResponse.json({
-      ok: true,
-      settings: {
-        email_sync_enabled: updated.email_sync_enabled,
-        auto_reply_enabled: updated.auto_reply_enabled,
-        move_classified_in_gmail: updated.move_classified_in_gmail,
-        notify_per_interaction: updated.notify_per_interaction,
-        max_auto_replies_per_day: updated.max_auto_replies_per_day,
-        auto_replies_sent_today: updated.auto_replies_sent_today,
-        last_sync_at: updated.last_sync_at,
-      },
-    });
+    return NextResponse.json({ ok: true, settings: serializeSettings(updated) });
   } catch (err) {
     console.error("[API /api/email/settings PATCH]:", err);
     return NextResponse.json(
