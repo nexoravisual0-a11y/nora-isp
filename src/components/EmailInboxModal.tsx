@@ -252,8 +252,8 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
     setError(null);
     try {
       const nextValue = !notifyPerInteraction;
-      const res = await fetch("/api/email/status", {
-        method: "PUT",
+      const res = await fetch("/api/email/settings", {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ notify_per_interaction: nextValue }),
       });
@@ -261,9 +261,10 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || "No pudimos actualizar el modo de aviso a Admin.");
       }
-      setNotifyPerInteraction(Boolean(data.notify_per_interaction));
+      const saved = Boolean(data.settings?.notify_per_interaction);
+      setNotifyPerInteraction(saved);
       showToast(
-        data.notify_per_interaction
+        saved
           ? "Aviso a Admin (+54 9 11 6689-6008) configurado POR INTERACCIÓN."
           : "Aviso a Admin configurado en modo CONSOLIDADO por corrida."
       );
@@ -292,8 +293,8 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
     setError(null);
     try {
       const nextValue = !moveInGmailEnabled;
-      const res = await fetch("/api/email/status", {
-        method: "PUT",
+      const res = await fetch("/api/email/settings", {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ move_classified_in_gmail: nextValue }),
       });
@@ -301,11 +302,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || "No pudimos actualizar el etiquetado en Gmail.");
       }
-      setMoveInGmailEnabled(Boolean(data.move_classified_in_gmail));
+      const saved = Boolean(data.settings?.move_classified_in_gmail);
+      setMoveInGmailEnabled(saved);
       showToast(
-        data.move_classified_in_gmail
-          ? "Etiquetado/movimiento en Gmail ACTIVADO (deja comprobantes en INBOX y mueve rebotes/consultas a etiquetas CARALE/*)."
-          : "Modo solo lectura en Gmail activado (no mueve ni etiqueta correos en sac.carale@gmail.com)."
+        saved
+          ? "Ordenar en carpetas de Gmail ACTIVADO (etiquetas CARALE/*)."
+          : "Ordenar en carpetas de Gmail DESACTIVADO (modo solo lectura)."
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error actualizando configuración.");
@@ -336,12 +338,18 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   };
 
   const handleToggleAutoReply = async () => {
+    const nextValue = !autoReplyEnabled;
+    if (nextValue) {
+      const confirmed = window.confirm(
+        "¿Confirmás pasar Caralita a modo EN VIVO?\n\nAl activar 'Respuestas automáticas', Caralita enviará respuestas por correo a los clientes (hasta el tope diario configurado) desde sac.carale@gmail.com."
+      );
+      if (!confirmed) return;
+    }
     setTogglingAutoReply(true);
     setError(null);
     try {
-      const nextValue = !autoReplyEnabled;
-      const res = await fetch("/api/email/status", {
-        method: "PUT",
+      const res = await fetch("/api/email/settings", {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ auto_reply_enabled: nextValue }),
       });
@@ -349,11 +357,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || "No pudimos actualizar el modo de auto-respuesta.");
       }
-      setAutoReplyEnabled(Boolean(data.auto_reply_enabled));
+      const saved = Boolean(data.settings?.auto_reply_enabled);
+      setAutoReplyEnabled(saved);
       showToast(
-        data.auto_reply_enabled
-          ? "Auto-respuesta de Caralita ACTIVADA."
-          : "Modo seguro activado: Caralita solo clasifica y propone acciones sin responder ni archivar automáticamente."
+        saved
+          ? "Modo EN VIVO activado: Respuestas automáticas de Caralita encendidas."
+          : "MODO PRUEBA (solo lectura) activado: Caralita solo clasifica sin responder automáticamente."
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error actualizando configuración.");
@@ -523,25 +532,60 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={handleToggleAutoReply}
-              disabled={togglingAutoReply}
-              title="Cuando está desactivado, Caralita solo clasifica y propone acciones sin responder ni archivar automáticamente."
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+            {/* Badge de estado de lanzamiento en vivo */}
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold uppercase tracking-wide ${
                 autoReplyEnabled
-                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30"
-                  : "bg-amber-500/15 border-amber-400/40 text-amber-200 hover:bg-amber-500/25"
+                  ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-200"
+                  : "bg-amber-500/15 border-amber-400/50 text-amber-200"
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  autoReplyEnabled ? "bg-emerald-400" : "bg-amber-400"
+                  autoReplyEnabled ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
                 }`}
               />
-              {autoReplyEnabled
-                ? "Auto-respuesta (sin comprobante): ON"
-                : "Auto-respuesta (sin comprobante): OFF"}
+              {autoReplyEnabled ? "EN VIVO" : "MODO PRUEBA (solo lectura)"}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleToggleAutoReply}
+              disabled={togglingAutoReply}
+              title="Cuando está desactivado, Caralita solo clasifica y propone acciones sin responder automáticamente."
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+                autoReplyEnabled
+                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30"
+                  : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  autoReplyEnabled ? "bg-emerald-400" : "bg-slate-400"
+                }`}
+              />
+              {autoReplyEnabled ? "Respuestas automáticas: ON" : "Respuestas automáticas: OFF"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleMoveInGmail}
+              disabled={togglingMoveGmail}
+              title="Cuando está desactivado, Caralita solo clasifica en Neon Postgres sin mover ni etiquetar correos en Gmail."
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+                moveInGmailEnabled
+                  ? "bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30"
+                  : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  moveInGmailEnabled ? "bg-sky-400" : "bg-slate-400"
+                }`}
+              />
+              {moveInGmailEnabled
+                ? "Ordenar en carpetas de Gmail: ON"
+                : "Ordenar en carpetas de Gmail: OFF"}
             </button>
 
             <button
@@ -561,25 +605,6 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                 }`}
               />
               {notifyPerInteraction ? "Aviso Admin: Por interacción" : "Aviso Admin: Consolidado"}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleMoveInGmail}
-              disabled={togglingMoveGmail}
-              title="Cuando está desactivado, Caralita solo clasifica en Postgres sin mover ni etiquetar correos en Gmail."
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
-                moveInGmailEnabled
-                  ? "bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30"
-                  : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  moveInGmailEnabled ? "bg-sky-400" : "bg-slate-400"
-                }`}
-              />
-              {moveInGmailEnabled ? "Mover en Gmail: ON" : "Mover en Gmail: OFF"}
             </button>
 
             <button

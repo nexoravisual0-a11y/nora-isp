@@ -32,6 +32,7 @@ export const GMAIL_LABELS = {
 export interface EmailSyncResult {
   ok: boolean;
   locked?: boolean;
+  paused?: boolean;
   processed: number;
   skipped: number;
   duplicates: number;
@@ -188,11 +189,37 @@ export async function runGuardedEmailSync(options?: {
   const windowDays = Math.min(Math.max(options?.days ?? LOOKBACK_DAYS, 1), LOOKBACK_DAYS);
 
   const state = await getPersistentSyncState();
-  const moveInGmail =
-    state.move_classified_in_gmail || process.env.MOVE_CLASSIFIED_IN_GMAIL === "true";
-  const maxAutoRepliesPerDay = getMaxAutoRepliesPerDay();
+  const moveInGmail = state.move_classified_in_gmail;
+  const maxAutoRepliesPerDay = state.max_auto_replies_per_day || getMaxAutoRepliesPerDay();
   let autoRepliesToday = state.auto_replies_sent_today;
   let autoRepliesSentInRun = 0;
+
+  if (!state.email_sync_enabled) {
+    return {
+      ok: true,
+      paused: true,
+      processed: 0,
+      skipped: 0,
+      duplicates: 0,
+      remaining: 0,
+      hasMore: false,
+      lookback_days: windowDays,
+      auto_reply_enabled: state.auto_reply_enabled,
+      move_classified_in_gmail: moveInGmail,
+      notify_per_interaction: state.notify_per_interaction,
+      moved_in_gmail: 0,
+      auto_replies_sent: 0,
+      auto_replies_today: autoRepliesToday,
+      max_auto_replies_per_day: maxAutoRepliesPerDay,
+      flows: {
+        rebote_saldo_deudor: 0,
+        respuesta_sin_comprobante: 0,
+        comprobante_pago: 0,
+        otro: 0,
+        errors: 0,
+      },
+    };
+  }
 
   const acquired = await acquireSyncLock(SYNC_LOCK_TTL_SECONDS);
 

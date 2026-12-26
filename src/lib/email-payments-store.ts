@@ -61,9 +61,11 @@ export interface EmailSyncState {
   last_uid: number;
   last_message_id: string | null;
   sync_in_progress_until: string | null;
+  email_sync_enabled: boolean;
   auto_reply_enabled: boolean;
   move_classified_in_gmail: boolean;
   notify_per_interaction: boolean;
+  max_auto_replies_per_day: number;
   auto_replies_sent_today: number;
   auto_replies_date: string | null;
   last_sync_at: string | null;
@@ -77,9 +79,11 @@ const memorySyncState: EmailSyncState = {
   last_uid: 0,
   last_message_id: null,
   sync_in_progress_until: null,
+  email_sync_enabled: true,
   auto_reply_enabled: false,
   move_classified_in_gmail: false,
   notify_per_interaction: false,
+  max_auto_replies_per_day: 10,
   auto_replies_sent_today: 0,
   auto_replies_date: null,
   last_sync_at: null,
@@ -171,8 +175,10 @@ export async function ensureEmailTables(): Promise<void> {
   `;
 
   // Migraciones idempotentes para tablas ya existentes
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS email_sync_enabled BOOLEAN NOT NULL DEFAULT TRUE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS move_classified_in_gmail BOOLEAN NOT NULL DEFAULT FALSE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS notify_per_interaction BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS max_auto_replies_per_day INTEGER NOT NULL DEFAULT 10`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS auto_replies_sent_today INTEGER NOT NULL DEFAULT 0`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS auto_replies_date TEXT`;
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS bounced_recipient TEXT`;
@@ -204,8 +210,9 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
   }
   await ensureEmailTables();
   const rows = await sql`
-    SELECT last_uid, last_message_id, sync_in_progress_until, auto_reply_enabled,
-           move_classified_in_gmail, notify_per_interaction, auto_replies_sent_today,
+    SELECT last_uid, last_message_id, sync_in_progress_until, email_sync_enabled,
+           auto_reply_enabled, move_classified_in_gmail, notify_per_interaction,
+           max_auto_replies_per_day, auto_replies_sent_today,
            auto_replies_date, last_sync_at, last_sync_summary
     FROM carale_email_sync_state
     WHERE id = 1
@@ -217,9 +224,11 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
       last_uid: 0,
       last_message_id: null,
       sync_in_progress_until: null,
-      auto_reply_enabled: false,
-      move_classified_in_gmail: false,
+      email_sync_enabled: process.env.EMAIL_SYNC_ENABLED !== "false",
+      auto_reply_enabled: process.env.AUTO_REPLY_ENABLED === "true",
+      move_classified_in_gmail: process.env.MOVE_CLASSIFIED_IN_GMAIL === "true",
       notify_per_interaction: false,
+      max_auto_replies_per_day: getMaxAutoRepliesPerDay(),
       auto_replies_sent_today: 0,
       auto_replies_date: today,
       last_sync_at: null,
@@ -228,20 +237,98 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
   }
   const storedDate = row.auto_replies_date ? String(row.auto_replies_date) : null;
   const sentToday = storedDate === today ? Number(row.auto_replies_sent_today || 0) : 0;
+  const dbMaxReplies = Number(row.max_auto_replies_per_day);
   return {
     last_uid: Number(row.last_uid || 0),
     last_message_id: row.last_message_id ? String(row.last_message_id) : null,
     sync_in_progress_until: row.sync_in_progress_until
       ? new Date(row.sync_in_progress_until).toISOString()
       : null,
+    email_sync_enabled: row.email_sync_enabled !== undefined ? Boolean(row.email_sync_enabled) : true,
     auto_reply_enabled: Boolean(row.auto_reply_enabled),
     move_classified_in_gmail: Boolean(row.move_classified_in_gmail),
     notify_per_interaction: Boolean(row.notify_per_interaction),
+    max_auto_replies_per_day:
+      Number.isFinite(dbMaxReplies) && dbMaxReplies > 0
+        ? Math.min(Math.floor(dbMaxReplies), 450)
+        : getMaxAutoRepliesPerDay(),
     auto_replies_sent_today: sentToday,
     auto_replies_date: storedDate,
     last_sync_at: row.last_sync_at ? new Date(row.last_sync_at).toISOString() : null,
     last_sync_summary: (row.last_sync_summary as Record<string, unknown>) || null,
   };
+}
+
+export async function updatePersistentEmailSettings(partial: {
+  email_sync_enabled?: boolean;
+  auto_reply_enabled?: boolean;
+  move_classified_in_gmail?: boolean;
+  notify_per_interaction?: boolean;
+  max_auto_replies_per_day?: number;
+}): Promise<EmailSyncState> {
+  if (isDemoMode) {
+    if (typeof partial.email_sync_enabled === "boolean") {
+      memorySyncState.email_sync_enabled = partial.email_sync_enabled;
+    }
+    if (typeof partial.auto_reply_enabled === "boolean") {
+      memorySyncState.auto_reply_enabled = partial.auto_reply_enabled;
+    }
+    if (typeof partial.move_classified_in_gmail === "boolean") {
+      memorySyncState.move_classified_in_gmail = partial.move_classified_in_gmail;
+    }
+    if (typeof partial.notify_per_interaction === "boolean") {
+      memorySyncState.notify_per_interaction = partial.notify_per_interaction;
+    }
+    if (
+      typeof partial.max_auto_replies_per_day === "number" &&
+      Number.isFinite(partial.max_auto_replies_per_day) &&
+      partial.max_auto_replies_per_day > 0
+    ) {
+      memorySyncState.max_auto_replies_per_day = Math.min(
+        Math.floor(partial.max_auto_replies_per_day),
+        450
+      );
+    }
+    return getPersistentSyncState();
+  }
+
+  await ensureEmailTables();
+  const current = await getPersistentSyncState();
+  const nextSyncEnabled =
+    typeof partial.email_sync_enabled === "boolean"
+      ? partial.email_sync_enabled
+      : current.email_sync_enabled;
+  const nextAutoReply =
+    typeof partial.auto_reply_enabled === "boolean"
+      ? partial.auto_reply_enabled
+      : current.auto_reply_enabled;
+  const nextMoveGmail =
+    typeof partial.move_classified_in_gmail === "boolean"
+      ? partial.move_classified_in_gmail
+      : current.move_classified_in_gmail;
+  const nextNotify =
+    typeof partial.notify_per_interaction === "boolean"
+      ? partial.notify_per_interaction
+      : current.notify_per_interaction;
+  const nextMaxReplies =
+    typeof partial.max_auto_replies_per_day === "number" &&
+    Number.isFinite(partial.max_auto_replies_per_day) &&
+    partial.max_auto_replies_per_day > 0
+      ? Math.min(Math.floor(partial.max_auto_replies_per_day), 450)
+      : current.max_auto_replies_per_day;
+
+  await sql`
+    UPDATE carale_email_sync_state
+    SET email_sync_enabled = ${nextSyncEnabled},
+        auto_reply_enabled = ${nextAutoReply},
+        move_classified_in_gmail = ${nextMoveGmail},
+        notify_per_interaction = ${nextNotify},
+        max_auto_replies_per_day = ${nextMaxReplies},
+        updated_at = NOW()
+    WHERE id = 1
+  `;
+
+  return getPersistentSyncState();
 }
 
 export async function setPersistentNotifyPerInteraction(enabled: boolean): Promise<boolean> {

@@ -26,12 +26,12 @@ export async function GET(req: Request) {
   const syncState = await getPersistentSyncState();
   const config = {
     ...getEmailConfigStatus(),
+    email_sync_enabled: syncState.email_sync_enabled,
     auto_reply_enabled: syncState.auto_reply_enabled,
-    move_classified_in_gmail:
-      syncState.move_classified_in_gmail || process.env.MOVE_CLASSIFIED_IN_GMAIL === "true",
+    move_classified_in_gmail: syncState.move_classified_in_gmail,
     notify_per_interaction: syncState.notify_per_interaction,
     auto_replies_today: syncState.auto_replies_sent_today,
-    max_auto_replies_per_day: getMaxAutoRepliesPerDay(),
+    max_auto_replies_per_day: syncState.max_auto_replies_per_day || getMaxAutoRepliesPerDay(),
     last_sync_at: syncState.last_sync_at,
     last_sync_summary: syncState.last_sync_summary,
   };
