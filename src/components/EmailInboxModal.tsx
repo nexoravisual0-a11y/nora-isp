@@ -111,6 +111,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   const [togglingNotify, setTogglingNotify] = useState(false);
   const [autoRepliesToday, setAutoRepliesToday] = useState(0);
   const [maxAutoRepliesPerDay, setMaxAutoRepliesPerDay] = useState(50);
+  const [updatingMaxReplies, setUpdatingMaxReplies] = useState(false);
   const [businessHoursOnly, setBusinessHoursOnly] = useState(true);
   const [businessHourStart, setBusinessHourStart] = useState(10);
   const [businessHourEnd, setBusinessHourEnd] = useState(18);
@@ -390,6 +391,29 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
       setError(err instanceof Error ? err.message : "Error actualizando configuración.");
     } finally {
       setTogglingAutoReply(false);
+    }
+  };
+
+  const handleUpdateMaxReplies = async (nextMax: number) => {
+    setUpdatingMaxReplies(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/email/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ max_auto_replies_per_day: nextMax }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "No pudimos actualizar el tope diario.");
+      }
+      const saved = Number(data.settings?.max_auto_replies_per_day ?? nextMax);
+      setMaxAutoRepliesPerDay(saved);
+      showToast(`Tope diario de respuestas automáticas actualizado a ${saved} por día.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error actualizando el tope diario.");
+    } finally {
+      setUpdatingMaxReplies(false);
     }
   };
 
@@ -749,8 +773,26 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                     : "Caralita responde automáticamente sin comprobante y urgencias dentro del horario laboral."}
                 </span>
               </div>
-              <span className="text-[11px] text-slate-300">
-                Carpetas Gmail: <strong>{moveInGmailEnabled ? "ON" : "OFF"}</strong>
+              <span className="inline-flex items-center gap-2 text-[11px] text-slate-300">
+                <label htmlFor="noc-max-auto-replies" className="text-slate-300 font-medium">
+                  Tope diario:
+                </label>
+                <select
+                  id="noc-max-auto-replies"
+                  value={maxAutoRepliesPerDay}
+                  disabled={updatingMaxReplies}
+                  onChange={(e) => void handleUpdateMaxReplies(Number(e.target.value))}
+                  className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-white focus:outline-none focus:border-sky-400 cursor-pointer disabled:opacity-50"
+                >
+                  {[10, 25, 50, 75, 100].map((v) => (
+                    <option key={v} value={v}>
+                      {v}/día
+                    </option>
+                  ))}
+                </select>
+                <span>
+                  · Carpetas Gmail: <strong>{moveInGmailEnabled ? "ON" : "OFF"}</strong>
+                </span>
               </span>
             </div>
           );
