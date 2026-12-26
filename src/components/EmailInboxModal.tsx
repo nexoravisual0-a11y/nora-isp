@@ -112,6 +112,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   const [autoRepliesToday, setAutoRepliesToday] = useState(0);
   const [maxAutoRepliesPerDay, setMaxAutoRepliesPerDay] = useState(10);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [syncWindowFrom, setSyncWindowFrom] = useState<string | null>(null);
 
   // Pagos recibidos state
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -195,6 +196,9 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         }
         if (typeof sData?.config?.last_sync_at === "string") {
           setLastSyncAt(sData.config.last_sync_at);
+        }
+        if (typeof sData?.config?.sync_window_from === "string") {
+          setSyncWindowFrom(sData.config.sync_window_from);
         }
       }
 
@@ -538,6 +542,19 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                     </strong>
                   </>
                 )}
+              </p>
+              <p className="text-[11px] text-sky-300/90 mt-0.5 font-medium">
+                Solo correos no leídos desde{" "}
+                <strong>
+                  {new Date(
+                    syncWindowFrom || Date.now() - 3 * 24 * 60 * 60 * 1000
+                  ).toLocaleDateString("es-AR", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    year: "numeric",
+                  })}
+                </strong>{" "}
+                (últimos 3 días) · No interviene historial anterior
               </p>
             </div>
           </div>
@@ -1066,7 +1083,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
               <div>
                 <h3 className="text-sm font-bold text-white">Por revisar (Clasificados)</h3>
                 <p className="text-xs text-slate-400">
-                  Correos detectados por reglas/IA pendientes de control
+                  Correos clasificados automáticamente pendientes de control
                 </p>
               </div>
             </div>

@@ -68,6 +68,9 @@ export interface EmailSyncState {
   max_auto_replies_per_day: number;
   auto_replies_sent_today: number;
   auto_replies_date: string | null;
+  sync_window_from: string | null;
+  lookback_days: number;
+  unread_only: boolean;
   last_sync_at: string | null;
   last_sync_summary: Record<string, unknown> | null;
 }
@@ -86,6 +89,9 @@ const memorySyncState: EmailSyncState = {
   max_auto_replies_per_day: 10,
   auto_replies_sent_today: 0,
   auto_replies_date: null,
+  sync_window_from: null,
+  lookback_days: 3,
+  unread_only: true,
   last_sync_at: null,
   last_sync_summary: null,
 };
@@ -179,6 +185,9 @@ export async function ensureEmailTables(): Promise<void> {
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS move_classified_in_gmail BOOLEAN NOT NULL DEFAULT FALSE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS notify_per_interaction BOOLEAN NOT NULL DEFAULT FALSE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS max_auto_replies_per_day INTEGER NOT NULL DEFAULT 10`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS sync_window_from TIMESTAMPTZ`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS lookback_days INTEGER NOT NULL DEFAULT 3`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS unread_only BOOLEAN NOT NULL DEFAULT TRUE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS auto_replies_sent_today INTEGER NOT NULL DEFAULT 0`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS auto_replies_date TEXT`;
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS bounced_recipient TEXT`;
@@ -213,7 +222,8 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
     SELECT last_uid, last_message_id, sync_in_progress_until, email_sync_enabled,
            auto_reply_enabled, move_classified_in_gmail, notify_per_interaction,
            max_auto_replies_per_day, auto_replies_sent_today,
-           auto_replies_date, last_sync_at, last_sync_summary
+           auto_replies_date, sync_window_from, lookback_days, unread_only,
+           last_sync_at, last_sync_summary
     FROM carale_email_sync_state
     WHERE id = 1
     LIMIT 1
@@ -231,6 +241,9 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
       max_auto_replies_per_day: getMaxAutoRepliesPerDay(),
       auto_replies_sent_today: 0,
       auto_replies_date: today,
+      sync_window_from: null,
+      lookback_days: 3,
+      unread_only: true,
       last_sync_at: null,
       last_sync_summary: null,
     };
@@ -238,6 +251,7 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
   const storedDate = row.auto_replies_date ? String(row.auto_replies_date) : null;
   const sentToday = storedDate === today ? Number(row.auto_replies_sent_today || 0) : 0;
   const dbMaxReplies = Number(row.max_auto_replies_per_day);
+  const dbLookback = Number(row.lookback_days);
   return {
     last_uid: Number(row.last_uid || 0),
     last_message_id: row.last_message_id ? String(row.last_message_id) : null,
@@ -254,6 +268,9 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
         : getMaxAutoRepliesPerDay(),
     auto_replies_sent_today: sentToday,
     auto_replies_date: storedDate,
+    sync_window_from: row.sync_window_from ? new Date(row.sync_window_from).toISOString() : null,
+    lookback_days: Number.isFinite(dbLookback) && dbLookback > 0 ? Math.min(Math.floor(dbLookback), 3) : 3,
+    unread_only: row.unread_only !== undefined ? Boolean(row.unread_only) : true,
     last_sync_at: row.last_sync_at ? new Date(row.last_sync_at).toISOString() : null,
     last_sync_summary: (row.last_sync_summary as Record<string, unknown>) || null,
   };
@@ -457,12 +474,14 @@ export async function acquireSyncLock(ttlSeconds = 120): Promise<boolean> {
 export async function releaseSyncLock(update?: {
   last_uid?: number;
   last_message_id?: string | null;
+  sync_window_from?: string | null;
   summary?: Record<string, unknown>;
 }): Promise<void> {
   if (isDemoMode) {
     memorySyncState.sync_in_progress_until = null;
     if (typeof update?.last_uid === "number") memorySyncState.last_uid = update.last_uid;
     if (update?.last_message_id) memorySyncState.last_message_id = update.last_message_id;
+    if (update?.sync_window_from) memorySyncState.sync_window_from = update.sync_window_from;
     memorySyncState.last_sync_at = new Date().toISOString();
     if (update?.summary) memorySyncState.last_sync_summary = update.summary;
     return;
@@ -473,6 +492,9 @@ export async function releaseSyncLock(update?: {
     SET sync_in_progress_until = NULL,
         last_uid = COALESCE(${typeof update?.last_uid === "number" ? update.last_uid : null}, last_uid),
         last_message_id = COALESCE(${update?.last_message_id ?? null}, last_message_id),
+        sync_window_from = COALESCE(${update?.sync_window_from ?? null}::timestamptz, sync_window_from),
+        lookback_days = 3,
+        unread_only = TRUE,
         last_sync_at = NOW(),
         last_sync_summary = COALESCE(${update?.summary ? JSON.stringify(update.summary) : null}::jsonb, last_sync_summary),
         updated_at = NOW()

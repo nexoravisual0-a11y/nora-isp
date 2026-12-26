@@ -24,6 +24,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const verify = url.searchParams.get("verify") === "true";
   const syncState = await getPersistentSyncState();
+  const fallbackWindowFrom = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
   const config = {
     ...getEmailConfigStatus(),
     email_sync_enabled: syncState.email_sync_enabled,
@@ -32,6 +33,9 @@ export async function GET(req: Request) {
     notify_per_interaction: syncState.notify_per_interaction,
     auto_replies_today: syncState.auto_replies_sent_today,
     max_auto_replies_per_day: syncState.max_auto_replies_per_day || getMaxAutoRepliesPerDay(),
+    sync_window_from: syncState.sync_window_from || fallbackWindowFrom,
+    lookback_days: syncState.lookback_days || 3,
+    unread_only: syncState.unread_only ?? true,
     last_sync_at: syncState.last_sync_at,
     last_sync_summary: syncState.last_sync_summary,
   };

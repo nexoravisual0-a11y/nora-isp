@@ -19,7 +19,7 @@ import {
 } from "@/lib/email-payments-store";
 
 export const MAX_EMAILS_PER_RUN = 15;
-export const LOOKBACK_DAYS = 7;
+export const LOOKBACK_DAYS = 3;
 export const SYNC_LOCK_TTL_SECONDS = 120;
 
 export const GMAIL_LABELS = {
@@ -39,6 +39,9 @@ export interface EmailSyncResult {
   remaining: number;
   hasMore: boolean;
   lookback_days: number;
+  unread_only: boolean;
+  sync_window_from: string;
+  older_unread_outside_window?: number;
   auto_reply_enabled: boolean;
   move_classified_in_gmail: boolean;
   notify_per_interaction: boolean;
@@ -185,8 +188,10 @@ export async function runGuardedEmailSync(options?: {
   days?: number;
 }): Promise<EmailSyncResult> {
   const maxEmails = Math.min(Math.max(options?.maxEmails ?? MAX_EMAILS_PER_RUN, 1), MAX_EMAILS_PER_RUN);
-  // Ventana máxima estricta de 7 días para ignorar históricos y leídos viejos
+  // Ventana máxima estricta de 3 días (cubre fines de semana/feriados) y solo UNSEEN para no pisar historial
   const windowDays = Math.min(Math.max(options?.days ?? LOOKBACK_DAYS, 1), LOOKBACK_DAYS);
+  const sinceDate = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+  const syncWindowFrom = sinceDate.toISOString();
 
   const state = await getPersistentSyncState();
   const moveInGmail = state.move_classified_in_gmail;
@@ -204,6 +209,8 @@ export async function runGuardedEmailSync(options?: {
       remaining: 0,
       hasMore: false,
       lookback_days: windowDays,
+      unread_only: true,
+      sync_window_from: syncWindowFrom,
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
@@ -233,6 +240,8 @@ export async function runGuardedEmailSync(options?: {
       remaining: 0,
       hasMore: false,
       lookback_days: windowDays,
+      unread_only: true,
+      sync_window_from: syncWindowFrom,
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
@@ -263,6 +272,7 @@ export async function runGuardedEmailSync(options?: {
   let duplicates = 0;
   let remaining = 0;
   let movedInGmail = 0;
+  let olderUnreadOutsideWindow: number | undefined;
   let highestUid = state.last_uid;
   let lastMessageId: string | null = state.last_message_id;
 
@@ -292,14 +302,21 @@ export async function runGuardedEmailSync(options?: {
     const lock = await client.getMailboxLock("INBOX");
 
     try {
-      const sinceDate = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
-      const searchResult = await client.search({ since: sinceDate }, { uid: true });
+      // Solo correos NO LEÍDOS (UNSEEN) dentro de la ventana estricta de los últimos 3 días
+      const searchResult = await client.search({ seen: false, since: sinceDate }, { uid: true });
       const allWindowUids = Array.isArray(searchResult) ? searchResult.sort((a, b) => a - b) : [];
 
-      // Solo correos recientes (últimos 7 días) posteriores al cursor o últimos 30 dentro de la ventana
-      const candidateUids = allWindowUids.filter(
-        (uid) => uid > state.last_uid || allWindowUids.indexOf(uid) >= Math.max(0, allWindowUids.length - 30)
-      );
+      // Conteo barato (solo UIDs, sin descargar cuerpos) de no leídos fuera de ventana (informativo)
+      try {
+        const olderSearch = await client.search({ seen: false, before: sinceDate }, { uid: true });
+        if (Array.isArray(olderSearch)) {
+          olderUnreadOutsideWindow = olderSearch.length;
+        }
+      } catch {
+        // Opcional, no bloquea la sincronización
+      }
+
+      const candidateUids = allWindowUids;
 
       const batchUids: number[] = [];
       for (let i = 0; i < candidateUids.length; i++) {
@@ -526,6 +543,9 @@ export async function runGuardedEmailSync(options?: {
       remaining,
       hasMore: remaining > 0,
       lookback_days: windowDays,
+      unread_only: true,
+      sync_window_from: syncWindowFrom,
+      older_unread_outside_window: olderUnreadOutsideWindow,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
       moved_in_gmail: movedInGmail,
@@ -538,6 +558,7 @@ export async function runGuardedEmailSync(options?: {
     await releaseSyncLock({
       last_uid: highestUid,
       last_message_id: lastMessageId,
+      sync_window_from: syncWindowFrom,
       summary,
     });
 
@@ -550,6 +571,9 @@ export async function runGuardedEmailSync(options?: {
       remaining,
       hasMore: remaining > 0,
       lookback_days: windowDays,
+      unread_only: true,
+      sync_window_from: syncWindowFrom,
+      older_unread_outside_window: olderUnreadOutsideWindow,
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
@@ -570,6 +594,8 @@ export async function runGuardedEmailSync(options?: {
       remaining,
       hasMore: remaining > 0,
       lookback_days: windowDays,
+      unread_only: true,
+      sync_window_from: syncWindowFrom,
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
