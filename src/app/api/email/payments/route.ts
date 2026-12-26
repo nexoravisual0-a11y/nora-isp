@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
       limit: Number.isFinite(limit) ? limit : 25,
     });
 
-    const triage = includeTriage ? await listEmailTriage(30) : undefined;
+    const triage = includeTriage ? await listEmailTriage(100) : undefined;
     return NextResponse.json({ ok: true, ...data, triage });
   } catch (err) {
     console.error("[API /api/email/payments GET]:", err);

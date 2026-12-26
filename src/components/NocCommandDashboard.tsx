@@ -426,10 +426,10 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
               type="button"
               onClick={() => setShowEmailModal(true)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-slate-300 hover:text-white hover:bg-sky-900/40 text-xs font-semibold transition"
-              title="Bandeja oficial sac.carale@gmail.com"
+              title="Buzón oficial sac.carale@gmail.com (Pagos recibidos y Triaje Caralita)"
             >
               <Mail className="h-3.5 w-3.5 text-sky-400" />
-              <span>Correo SAC</span>
+              <span>Buzón / Correos</span>
             </button>
             <Link
               href="/tickets"
@@ -570,6 +570,18 @@ export default function NocCommandDashboard({ initialData }: { initialData: NocD
                 </span>
               </span>
               <span className="md:hidden">QR WA</span>
+            </button>
+
+            {/* Botón directo y siempre visible de Buzón / Correos SAC (sac.carale@gmail.com) */}
+            <button
+              type="button"
+              onClick={() => setShowEmailModal(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-sky-400/45 bg-sky-500/15 hover:bg-sky-500/25 text-[11px] font-extrabold text-sky-100 transition whitespace-nowrap shadow-sm shadow-sky-500/10"
+              title="Abrir Buzón / Correos SAC (sac.carale@gmail.com · Pagos recibidos y Triaje Caralita)"
+            >
+              <Mail className="h-3.5 w-3.5 text-sky-300 shrink-0" />
+              <span className="hidden sm:inline">Buzón / Correos</span>
+              <span className="sm:hidden">Correos</span>
             </button>
 
             {/* Botón directo y destacado de gestión de Usuarios del NOC */}

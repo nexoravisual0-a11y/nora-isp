@@ -103,6 +103,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   const [togglingNotify, setTogglingNotify] = useState(false);
   const [autoRepliesToday, setAutoRepliesToday] = useState(0);
   const [maxAutoRepliesPerDay, setMaxAutoRepliesPerDay] = useState(10);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
 
   // Pagos recibidos state
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -114,6 +115,10 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
     duplicados: 0,
   });
   const [triageItems, setTriageItems] = useState<TriageItem[]>([]);
+  const [triageCategoryFilter, setTriageCategoryFilter] = useState<
+    "all" | "comprobante_pago" | "rebote_saldo_deudor" | "respuesta_sin_comprobante" | "otro"
+  >("all");
+  const [triageSearch, setTriageSearch] = useState<string>("");
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<string>("all");
   const [paymentSearch, setPaymentSearch] = useState<string>("");
   const [paymentDays, setPaymentDays] = useState<number>(7);
@@ -179,6 +184,9 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         }
         if (typeof sData?.config?.max_auto_replies_per_day === "number") {
           setMaxAutoRepliesPerDay(sData.config.max_auto_replies_per_day);
+        }
+        if (typeof sData?.config?.last_sync_at === "string") {
+          setLastSyncAt(sData.config.last_sync_at);
         }
       }
 
@@ -501,6 +509,15 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                 <strong className="text-sky-300">
                   {autoRepliesToday} / {maxAutoRepliesPerDay}
                 </strong>
+                {lastSyncAt && (
+                  <>
+                    {" "}
+                    · Último sync:{" "}
+                    <strong className="text-emerald-300">
+                      {new Date(lastSyncAt).toLocaleString("es-AR")}
+                    </strong>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -932,17 +949,114 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         )}
 
         {/* TAB 2: TRIAJE CARALITA (3 FLUJOS) */}
-        {activeTab === "triage" && (
-          <div className="flex-1 overflow-y-auto p-5 space-y-3">
+        {activeTab === "triage" && (() => {
+          const countComprobantes = triageItems.filter((t) => t.flow_type === "comprobante_pago").length;
+          const countRebotes = triageItems.filter((t) => t.flow_type === "rebote_saldo_deudor").length;
+          const countSinComprobante = triageItems.filter((t) => t.flow_type === "respuesta_sin_comprobante").length;
+          const countOtros = triageItems.filter((t) => t.flow_type === "otro").length;
+          const normalizedQuery = triageSearch.trim().toLowerCase();
+          const filteredTriage = triageItems.filter((t) => {
+            if (triageCategoryFilter !== "all" && t.flow_type !== triageCategoryFilter) return false;
+            if (!normalizedQuery) return true;
+            return (
+              t.from_email.toLowerCase().includes(normalizedQuery) ||
+              t.subject.toLowerCase().includes(normalizedQuery) ||
+              t.proposed_action.toLowerCase().includes(normalizedQuery)
+            );
+          });
+
+          return (
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
             <div className="text-xs text-slate-400">
               Clasificación automática en modo seguro (<strong>auto_reply_enabled: {autoReplyEnabled ? "true" : "false"}</strong>). Caralita clasifica y propone acciones para los 3 flujos sin responder ni archivar automáticamente.
             </div>
-            {triageItems.length === 0 ? (
+
+            {/* Contadores rápidos por categoría */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setTriageCategoryFilter("all")}
+                className={`p-3 rounded-xl border text-left transition ${
+                  triageCategoryFilter === "all"
+                    ? "bg-sky-500/15 border-sky-400/50"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Total</div>
+                <div className="text-xl font-extrabold text-white mt-0.5">{triageItems.length}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTriageCategoryFilter("comprobante_pago")}
+                className={`p-3 rounded-xl border text-left transition ${
+                  triageCategoryFilter === "comprobante_pago"
+                    ? "bg-emerald-500/15 border-emerald-400/50"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-semibold">Comprobantes</div>
+                <div className="text-xl font-extrabold text-emerald-200 mt-0.5">{countComprobantes}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTriageCategoryFilter("rebote_saldo_deudor")}
+                className={`p-3 rounded-xl border text-left transition ${
+                  triageCategoryFilter === "rebote_saldo_deudor"
+                    ? "bg-rose-500/15 border-rose-400/50"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-wider text-rose-300 font-semibold">Rebotes / Saldo</div>
+                <div className="text-xl font-extrabold text-rose-200 mt-0.5">{countRebotes}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTriageCategoryFilter("respuesta_sin_comprobante")}
+                className={`p-3 rounded-xl border text-left transition ${
+                  triageCategoryFilter === "respuesta_sin_comprobante"
+                    ? "bg-amber-500/15 border-amber-400/50"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Sin comprobante</div>
+                <div className="text-xl font-extrabold text-amber-200 mt-0.5">{countSinComprobante}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTriageCategoryFilter("otro")}
+                className={`p-3 rounded-xl border text-left transition ${
+                  triageCategoryFilter === "otro"
+                    ? "bg-slate-700/40 border-slate-400/50"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Otros</div>
+                <div className="text-xl font-extrabold text-slate-200 mt-0.5">{countOtros}</div>
+              </button>
+            </div>
+
+            {/* Buscador */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={triageSearch}
+                onChange={(e) => setTriageSearch(e.target.value)}
+                placeholder="Buscar por remitente, asunto o acción propuesta..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500/60"
+              />
+            </div>
+
+            {filteredTriage.length === 0 ? (
               <div className="p-8 text-center text-slate-500 text-xs border border-slate-800 rounded-xl">
-                Todavía no hay correos clasificados. Presioná <strong>Sincronizar</strong>.
+                {triageItems.length === 0 ? (
+                  <>Todavía no hay correos clasificados. Presioná <strong>Sincronizar</strong>.</>
+                ) : (
+                  <>No hay correos que coincidan con el filtro seleccionado.</>
+                )}
               </div>
             ) : (
-              triageItems.map((t) => (
+              filteredTriage.map((t) => (
                 <div key={t.id} className="p-4 rounded-xl border border-slate-800 bg-slate-900/50 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">
@@ -986,7 +1100,8 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
               ))
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 3: BANDEJA IMAP */}
         {activeTab === "inbox" && (
