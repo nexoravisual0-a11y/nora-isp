@@ -382,7 +382,7 @@ export default function ClientesPage() {
                   <h3 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
                     Nuevo Abonado FTTH
                     <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                      Neon DB Live
+                      Base de datos activa
                     </span>
                   </h3>
                   <p className="text-xs text-slate-400">
@@ -595,7 +595,7 @@ export default function ClientesPage() {
                     {isSaving ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Aprovisionando en Neon...</span>
+                        <span>Guardando abonado...</span>
                       </>
                     ) : (
                       <>

@@ -138,7 +138,7 @@ export default function GuiaOperativaPage() {
               </div>
               <p className="text-xs text-neutral-400 leading-relaxed print:text-neutral-700">
                 Toda mutación (nuevo ticket, cierre de orden o cambio de estado) impacta en <strong>menos de 800 ms</strong> en
-                la base local <strong>isp_tickets</strong> de Neon Postgres.
+                la base operativa interna de tickets.
               </p>
             </div>
 

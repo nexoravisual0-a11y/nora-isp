@@ -220,7 +220,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
 
       const data = await inboxRes.json();
       if (!inboxRes.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos conectar con la casilla IMAP.");
+        throw new Error(data?.error || "No pudimos conectar con la casilla de correo.");
       }
 
       setEmails(Array.isArray(data.emails) ? data.emails : []);
@@ -545,7 +545,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                IMAP / SMTP activo · {totalCount} mensajes ({unseenCount} sin leer) · Auto-respuestas hoy:{" "}
+                Conexión de correo activa · {totalCount} mensajes ({unseenCount} sin leer) · Auto-respuestas hoy:{" "}
                 <strong className="text-sky-300">
                   {autoRepliesToday} / {maxAutoRepliesPerDay}
                 </strong>
@@ -634,7 +634,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
               onClick={handleToggleMoveInGmail}
               disabled={togglingMoveGmail}
               aria-pressed={moveInGmailEnabled}
-              title="Cuando está desactivado, Caralita solo clasifica en Neon Postgres sin mover ni etiquetar correos en Gmail."
+              title="Cuando está desactivado, Caralita solo clasifica los correos automáticamente sin mover ni etiquetar mensajes en Gmail."
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                 moveInGmailEnabled
                   ? "bg-sky-500/20 border-sky-400/60 text-sky-100 hover:bg-sky-500/30 shadow-sm shadow-sky-500/15"
@@ -743,9 +743,9 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                 </span>
                 <span className="text-slate-200">
                   {!autoReplyEnabled
-                    ? "Caralita clasifica correos en Neon Postgres sin responder ni mover mensajes en Gmail."
+                    ? "Caralita clasifica los correos automáticamente sin responder ni mover mensajes en Gmail."
                     : isPausedAfterHours
-                    ? "Los correos recibidos fuera de horario se guardan como Pendiente Administración sin enviar SMTP."
+                    ? "Los correos recibidos fuera de horario se guardan como Pendiente Administración sin enviar respuestas automáticas."
                     : "Caralita responde automáticamente sin comprobante y urgencias dentro del horario laboral."}
                 </span>
               </div>
@@ -839,7 +839,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
             }`}
           >
             <Inbox className="w-3.5 h-3.5" />
-            Bandeja IMAP ({emails.length})
+            Bandeja de entrada ({emails.length})
           </button>
         </div>
 
