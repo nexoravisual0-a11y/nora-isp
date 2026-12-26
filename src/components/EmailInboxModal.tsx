@@ -80,6 +80,13 @@ interface TriageItem {
   status: string;
 }
 
+const FLOW_LABELS: Record<TriageItem["flow_type"], string> = {
+  comprobante_pago: "Comprobantes de pago",
+  rebote_saldo_deudor: "Correos rebotados",
+  respuesta_sin_comprobante: "Sin comprobante",
+  otro: "Consultas / Otros",
+};
+
 interface EmailInboxModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -97,6 +104,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   const [accountEmail, setAccountEmail] = useState("sac.carale@gmail.com");
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(false);
   const [togglingAutoReply, setTogglingAutoReply] = useState(false);
+  const [showConfirmLiveModal, setShowConfirmLiveModal] = useState(false);
   const [moveInGmailEnabled, setMoveInGmailEnabled] = useState(false);
   const [togglingMoveGmail, setTogglingMoveGmail] = useState(false);
   const [notifyPerInteraction, setNotifyPerInteraction] = useState(false);
@@ -337,14 +345,8 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
     showToast("Resumen consolidado copiado para WhatsApp Admin (+54 9 11 6689-6008).");
   };
 
-  const handleToggleAutoReply = async () => {
-    const nextValue = !autoReplyEnabled;
-    if (nextValue) {
-      const confirmed = window.confirm(
-        "¿Confirmás pasar Caralita a modo EN VIVO?\n\nAl activar 'Respuestas automáticas', Caralita enviará respuestas por correo a los clientes (hasta el tope diario configurado) desde sac.carale@gmail.com."
-      );
-      if (!confirmed) return;
-    }
+  const executeToggleAutoReply = async (nextValue: boolean) => {
+    setShowConfirmLiveModal(false);
     setTogglingAutoReply(true);
     setError(null);
     try {
@@ -369,6 +371,15 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
     } finally {
       setTogglingAutoReply(false);
     }
+  };
+
+  const handleToggleAutoReply = () => {
+    const nextValue = !autoReplyEnabled;
+    if (nextValue) {
+      setShowConfirmLiveModal(true);
+      return;
+    }
+    void executeToggleAutoReply(false);
   };
 
   const handleUpdatePayment = async (
@@ -552,11 +563,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
               type="button"
               onClick={handleToggleAutoReply}
               disabled={togglingAutoReply}
+              aria-pressed={autoReplyEnabled}
               title="Cuando está desactivado, Caralita solo clasifica y propone acciones sin responder automáticamente."
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                 autoReplyEnabled
-                  ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30"
-                  : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+                  ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30 shadow-sm shadow-emerald-500/15"
+                  : "bg-slate-800/90 border-slate-600 text-slate-100 hover:bg-slate-700 hover:border-slate-500"
               }`}
             >
               <span
@@ -571,11 +583,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
               type="button"
               onClick={handleToggleMoveInGmail}
               disabled={togglingMoveGmail}
+              aria-pressed={moveInGmailEnabled}
               title="Cuando está desactivado, Caralita solo clasifica en Neon Postgres sin mover ni etiquetar correos en Gmail."
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                 moveInGmailEnabled
-                  ? "bg-sky-500/20 border-sky-400/50 text-sky-200 hover:bg-sky-500/30"
-                  : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
+                  ? "bg-sky-500/20 border-sky-400/60 text-sky-100 hover:bg-sky-500/30 shadow-sm shadow-sky-500/15"
+                  : "bg-slate-800/90 border-slate-600 text-slate-200 hover:bg-slate-700 hover:border-slate-500"
               }`}
             >
               <span
@@ -592,11 +605,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
               type="button"
               onClick={handleToggleNotifyPerInteraction}
               disabled={togglingNotify}
+              aria-pressed={notifyPerInteraction}
               title="Alterna entre aviso consolidado por corrida (OFF) o por cada interacción (ON) hacia +54 9 11 6689-6008."
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                 notifyPerInteraction
-                  ? "bg-violet-500/20 border-violet-400/50 text-violet-200 hover:bg-violet-500/30"
-                  : "bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
+                  ? "bg-violet-500/20 border-violet-400/60 text-violet-100 hover:bg-violet-500/30 shadow-sm shadow-violet-500/15"
+                  : "bg-slate-800/90 border-slate-600 text-slate-200 hover:bg-slate-700 hover:border-slate-500"
               }`}
             >
               <span
@@ -637,43 +651,99 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
           </div>
         </div>
 
+        {/* Banner de estado de lanzamiento en vivo */}
+        <div
+          className={`px-5 py-2 border-b flex items-center justify-between gap-3 flex-wrap text-xs ${
+            autoReplyEnabled
+              ? "bg-emerald-950/60 border-emerald-500/35 text-emerald-100"
+              : "bg-amber-950/50 border-amber-500/35 text-amber-100"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                autoReplyEnabled
+                  ? "bg-emerald-500/25 border-emerald-400/60 text-emerald-200"
+                  : "bg-amber-500/25 border-amber-400/60 text-amber-200"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  autoReplyEnabled ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                }`}
+              />
+              {autoReplyEnabled ? "EN VIVO" : "MODO PRUEBA (solo lectura)"}
+            </span>
+            <span className="text-slate-200">
+              {autoReplyEnabled
+                ? "Caralita está respondiendo automáticamente correos sin comprobante (con tope diario activo)."
+                : "Caralita clasifica correos en Neon Postgres sin responder ni mover mensajes en Gmail."}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-300">
+            Carpetas Gmail: <strong>{moveInGmailEnabled ? "ON" : "OFF"}</strong>
+          </span>
+        </div>
+
         {/* Tabs */}
-        <div className="flex items-center gap-2 px-5 py-2 border-b border-slate-800 bg-slate-900/50">
+        <div
+          role="tablist"
+          aria-label="Secciones del buzón de correos"
+          className="flex items-center gap-2 px-5 py-2.5 border-b border-slate-800 bg-slate-900/70 flex-wrap"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "payments"}
+            aria-pressed={activeTab === "payments"}
             onClick={() => setActiveTab("payments")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
               activeTab === "payments"
-                ? "bg-sky-500/20 text-sky-200 border border-sky-400/40"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
+                ? "bg-sky-500/25 text-white border-sky-400/60 shadow-sm shadow-sky-500/20"
+                : "bg-slate-900/60 text-slate-300 border-slate-700/80 hover:text-white hover:bg-slate-800 hover:border-slate-600"
             }`}
           >
-            <Receipt className="w-3.5 h-3.5" />
-            Pagos recibidos ({payments.length})
+            <Receipt className="w-3.5 h-3.5 text-sky-300" />
+            <span>Pagos recibidos</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-slate-950/70 text-[10px] font-extrabold text-sky-200">
+              {payments.length}
+            </span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "bounces"}
+            aria-pressed={activeTab === "bounces"}
             onClick={() => setActiveTab("bounces")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
               activeTab === "bounces"
-                ? "bg-rose-500/20 text-rose-200 border border-rose-400/40"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
+                ? "bg-rose-500/25 text-white border-rose-400/60 shadow-sm shadow-rose-500/20"
+                : "bg-slate-900/60 text-slate-300 border-slate-700/80 hover:text-white hover:bg-slate-800 hover:border-slate-600"
             }`}
           >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            No entregados ({triageItems.filter((t) => t.flow_type === "rebote_saldo_deudor").length})
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-300" />
+            <span>Correos rebotados</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-slate-950/70 text-[10px] font-extrabold text-rose-200">
+              {triageItems.filter((t) => t.flow_type === "rebote_saldo_deudor").length}
+            </span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "triage"}
+            aria-pressed={activeTab === "triage"}
             onClick={() => setActiveTab("triage")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
               activeTab === "triage"
-                ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
+                ? "bg-amber-500/25 text-white border-amber-400/60 shadow-sm shadow-amber-500/20"
+                : "bg-slate-900/60 text-slate-300 border-slate-700/80 hover:text-white hover:bg-slate-800 hover:border-slate-600"
             }`}
           >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            Triaje Caralita — 3 Flujos ({triageItems.length})
+            <ShieldAlert className="w-3.5 h-3.5 text-amber-300" />
+            <span>Por revisar (Clasificados)</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-slate-950/70 text-[10px] font-extrabold text-amber-200">
+              {triageItems.length}
+            </span>
           </button>
           <button
             type="button"
@@ -992,70 +1062,80 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
 
           return (
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
-            <div className="text-xs text-slate-400">
-              Clasificación automática en modo seguro (<strong>auto_reply_enabled: {autoReplyEnabled ? "true" : "false"}</strong>). Caralita clasifica y propone acciones para los 3 flujos sin responder ni archivar automáticamente.
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-sm font-bold text-white">Por revisar (Clasificados)</h3>
+                <p className="text-xs text-slate-400">
+                  Correos detectados por reglas/IA pendientes de control
+                </p>
+              </div>
             </div>
 
             {/* Contadores rápidos por categoría */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               <button
                 type="button"
+                aria-pressed={triageCategoryFilter === "all"}
                 onClick={() => setTriageCategoryFilter("all")}
-                className={`p-3 rounded-xl border text-left transition ${
+                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                   triageCategoryFilter === "all"
-                    ? "bg-sky-500/15 border-sky-400/50"
-                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                    ? "bg-sky-500/20 border-sky-400/60 shadow-sm shadow-sky-500/15"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-600"
                 }`}
               >
-                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Total</div>
+                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-bold">Total</div>
                 <div className="text-xl font-extrabold text-white mt-0.5">{triageItems.length}</div>
               </button>
               <button
                 type="button"
+                aria-pressed={triageCategoryFilter === "comprobante_pago"}
                 onClick={() => setTriageCategoryFilter("comprobante_pago")}
-                className={`p-3 rounded-xl border text-left transition ${
+                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                   triageCategoryFilter === "comprobante_pago"
-                    ? "bg-emerald-500/15 border-emerald-400/50"
-                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                    ? "bg-emerald-500/20 border-emerald-400/60 shadow-sm shadow-emerald-500/15"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-600"
                 }`}
               >
-                <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-semibold">Comprobantes</div>
+                <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">Comprobantes de pago</div>
                 <div className="text-xl font-extrabold text-emerald-200 mt-0.5">{countComprobantes}</div>
               </button>
               <button
                 type="button"
+                aria-pressed={triageCategoryFilter === "rebote_saldo_deudor"}
                 onClick={() => setTriageCategoryFilter("rebote_saldo_deudor")}
-                className={`p-3 rounded-xl border text-left transition ${
+                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                   triageCategoryFilter === "rebote_saldo_deudor"
-                    ? "bg-rose-500/15 border-rose-400/50"
-                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                    ? "bg-rose-500/20 border-rose-400/60 shadow-sm shadow-rose-500/15"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-600"
                 }`}
               >
-                <div className="text-[10px] uppercase tracking-wider text-rose-300 font-semibold">Rebotes / Saldo</div>
+                <div className="text-[10px] uppercase tracking-wider text-rose-300 font-bold">Correos rebotados</div>
                 <div className="text-xl font-extrabold text-rose-200 mt-0.5">{countRebotes}</div>
               </button>
               <button
                 type="button"
+                aria-pressed={triageCategoryFilter === "respuesta_sin_comprobante"}
                 onClick={() => setTriageCategoryFilter("respuesta_sin_comprobante")}
-                className={`p-3 rounded-xl border text-left transition ${
+                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                   triageCategoryFilter === "respuesta_sin_comprobante"
-                    ? "bg-amber-500/15 border-amber-400/50"
-                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                    ? "bg-amber-500/20 border-amber-400/60 shadow-sm shadow-amber-500/15"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-600"
                 }`}
               >
-                <div className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Sin comprobante</div>
+                <div className="text-[10px] uppercase tracking-wider text-amber-300 font-bold">Sin comprobante</div>
                 <div className="text-xl font-extrabold text-amber-200 mt-0.5">{countSinComprobante}</div>
               </button>
               <button
                 type="button"
+                aria-pressed={triageCategoryFilter === "otro"}
                 onClick={() => setTriageCategoryFilter("otro")}
-                className={`p-3 rounded-xl border text-left transition ${
+                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
                   triageCategoryFilter === "otro"
-                    ? "bg-slate-700/40 border-slate-400/50"
-                    : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
+                    ? "bg-slate-700/50 border-slate-400/60 shadow-sm"
+                    : "bg-slate-900/60 border-slate-800 hover:border-slate-600"
                 }`}
               >
-                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Otros</div>
+                <div className="text-[10px] uppercase tracking-wider text-slate-300 font-bold">Consultas / Otros</div>
                 <div className="text-xl font-extrabold text-slate-200 mt-0.5">{countOtros}</div>
               </button>
             </div>
@@ -1096,7 +1176,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                             : "bg-slate-700/40 text-slate-300 border-slate-600"
                         }`}
                       >
-                        {t.flow_type.replace(/_/g, " ")}
+                        {FLOW_LABELS[t.flow_type]}
                       </span>
                       <span className="text-xs font-bold text-white">{t.subject}</span>
                     </div>
@@ -1314,6 +1394,48 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
           </div>
         )}
       </div>
+
+      {/* Modal de confirmación antes de pasar a EN VIVO */}
+      {showConfirmLiveModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-live-title"
+          className="fixed inset-0 z-[130] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="confirm-live-title" className="text-sm font-bold text-white">
+                  ¿Activar respuestas automáticas (EN VIVO)?
+                </h3>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Al confirmar, Caralita dejará el <strong>MODO PRUEBA (solo lectura)</strong> y enviará respuestas automáticas desde <strong>{accountEmail}</strong> a los clientes que escriban sin comprobante (hasta el tope diario de {maxAutoRepliesPerDay} correos).
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowConfirmLiveModal(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition cursor-pointer"
+              >
+                Cancelar (seguir en modo prueba)
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeToggleAutoReply(true)}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition cursor-pointer"
+              >
+                Sí, activar EN VIVO
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
