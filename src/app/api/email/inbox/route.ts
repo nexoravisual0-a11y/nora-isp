@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
   }
 
   const limitParam = Number(req.nextUrl.searchParams.get("limit") || "20");
-  const folder = req.nextUrl.searchParams.get("folder") || "INBOX";
+  // Política estricta: solo INBOX dentro de la ventana operativa de 3 días
+  const folder = "INBOX";
   const unseenOnly = req.nextUrl.searchParams.get("unseenOnly") === "true";
 
   try {
@@ -23,8 +24,9 @@ export async function GET(req: NextRequest) {
       limit: Number.isFinite(limitParam) ? limitParam : 20,
       folder,
       unseenOnly,
+      days: 3,
     });
-    return NextResponse.json({ ok: true, ...result });
+    return NextResponse.json({ ok: true, ...result }, { status: result.partial ? 202 : 200 });
   } catch (err) {
     console.error("[API /api/email/inbox GET]:", err);
     return NextResponse.json(

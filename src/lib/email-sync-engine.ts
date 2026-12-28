@@ -20,10 +20,11 @@ import {
   type TriageFlowType,
 } from "@/lib/email-payments-store";
 
-export const MAX_EMAILS_PER_RUN = 15;
+export const MAX_EMAILS_PER_RUN = 10;
 export const MAX_SMTP_SENDS_PER_RUN = 10;
 export const LOOKBACK_DAYS = 3;
 export const SYNC_LOCK_TTL_SECONDS = 120;
+export const DEFENSIVE_TIMEOUT_MS = 8_000;
 
 export const GMAIL_LABELS = {
   comprobante_pago: "CARALE/Pagos-Pendientes",
@@ -34,6 +35,8 @@ export const GMAIL_LABELS = {
 
 export interface EmailSyncResult {
   ok: boolean;
+  partial?: boolean;
+  message?: string;
   locked?: boolean;
   paused?: boolean;
   processed: number;
@@ -282,7 +285,6 @@ export async function runGuardedEmailSync(options?: {
   let duplicates = 0;
   let remaining = 0;
   let movedInGmail = 0;
-  let olderUnreadOutsideWindow: number | undefined;
   let highestUid = state.last_uid;
   let lastMessageId: string | null = state.last_message_id;
 
@@ -293,60 +295,85 @@ export async function runGuardedEmailSync(options?: {
     secure: true,
     auth: { user, pass },
     logger: false,
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 15_000,
+    connectionTimeout: 5_000,
+    greetingTimeout: 5_000,
+    socketTimeout: 7_000,
   });
 
   const runStartedAt = Date.now();
-  const SOFT_TIME_BUDGET_MS = 45_000;
   let connected = false;
+  let timedOut = false;
+  let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
 
-  try {
+  const closeImapCleanly = async () => {
+    if (!connected) return;
+    connected = false;
+    try {
+      await Promise.race([
+        client.logout(),
+        new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+      ]);
+    } catch {
+      // Fallback a cierre inmediato
+    }
+    try {
+      client.close();
+    } catch {
+      // Ignorar si ya estaba cerrado
+    }
+  };
+
+  const timeoutPromise = new Promise<"timeout">((resolve) => {
+    timeoutHandle = setTimeout(() => {
+      timedOut = true;
+      try {
+        client.close();
+      } catch {
+        // Ignorar
+      }
+      resolve("timeout");
+    }, DEFENSIVE_TIMEOUT_MS);
+  });
+
+  const executeImapSync = async (): Promise<"completed"> => {
     await client.connect();
     connected = true;
+    if (timedOut) return "completed";
+
     if (moveInGmail) {
       await ensureGmailMailboxes(client);
     }
+    if (timedOut) return "completed";
 
+    // Política estricta: consultar ÚNICAMENTE INBOX (nunca [Gmail]/Todos ni carpetas históricas)
     const lock = await client.getMailboxLock("INBOX");
 
     try {
-      // Solo correos NO LEÍDOS (UNSEEN) dentro de la ventana estricta de los últimos 3 días
+      // Filtro directo en IMAP/Gmail: solo UNSEEN + SINCE (últimos 3 días exactos).
+      // Prohibido descargar UIDs o cabeceras anteriores al corte.
       const searchResult = await client.search({ seen: false, since: sinceDate }, { uid: true });
       const allWindowUids = Array.isArray(searchResult) ? searchResult.sort((a, b) => a - b) : [];
 
-      // Conteo barato (solo UIDs, sin descargar cuerpos) de no leídos fuera de ventana (informativo)
-      try {
-        const olderSearch = await client.search({ seen: false, before: sinceDate }, { uid: true });
-        if (Array.isArray(olderSearch)) {
-          olderUnreadOutsideWindow = olderSearch.length;
-        }
-      } catch {
-        // Opcional, no bloquea la sincronización
-      }
-
-      const candidateUids = allWindowUids;
-
       const batchUids: number[] = [];
-      for (let i = 0; i < candidateUids.length; i++) {
+      for (let i = 0; i < allWindowUids.length; i++) {
         if (batchUids.length < maxEmails) {
-          batchUids.push(candidateUids[i]);
+          batchUids.push(allWindowUids[i]);
         } else {
           remaining++;
         }
       }
 
-      if (batchUids.length > 0) {
+      if (batchUids.length > 0 && !timedOut) {
         const uidSet = batchUids.join(",");
         for await (const msg of client.fetch(
           uidSet,
           { uid: true, envelope: true, source: true },
           { uid: true }
         )) {
-          if (Date.now() - runStartedAt > SOFT_TIME_BUDGET_MS) {
+          if (timedOut || Date.now() - runStartedAt >= DEFENSIVE_TIMEOUT_MS - 500) {
+            timedOut = true;
             remaining++;
-            continue;
+            break;
           }
           const fallbackMsgId = `uid-${msg.uid}@sac.carale.local`;
           const rawMsgId = msg.envelope?.messageId || fallbackMsgId;
@@ -569,19 +596,39 @@ export async function runGuardedEmailSync(options?: {
         }
       }
     } finally {
-      lock.release();
+      try {
+        lock.release();
+      } catch {
+        // Ignorar si la conexión ya se cerró por timeout
+      }
     }
+    return "completed";
+  };
+
+  try {
+    const raceOutcome = await Promise.race([
+      executeImapSync().catch((err) => {
+        if (timedOut) return "timeout" as const;
+        throw err;
+      }),
+      timeoutPromise,
+    ]);
+
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+
+    const isPartial = timedOut || raceOutcome === "timeout";
+    await closeImapCleanly();
 
     const summary = {
+      partial: isPartial,
       processed,
       skipped,
       duplicates,
       remaining,
-      hasMore: remaining > 0,
+      hasMore: remaining > 0 || isPartial,
       lookback_days: windowDays,
       unread_only: true,
       sync_window_from: syncWindowFrom,
-      older_unread_outside_window: olderUnreadOutsideWindow,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
       moved_in_gmail: movedInGmail,
@@ -600,16 +647,19 @@ export async function runGuardedEmailSync(options?: {
 
     return {
       ok: true,
+      partial: isPartial || undefined,
+      message: isPartial
+        ? `Sincronización detenida preventivamente a los 8s (${processed} procesados). Reintentá en unos segundos para continuar.`
+        : undefined,
       locked: false,
       processed,
       skipped,
       duplicates,
       remaining,
-      hasMore: remaining > 0,
+      hasMore: remaining > 0 || isPartial,
       lookback_days: windowDays,
       unread_only: true,
       sync_window_from: syncWindowFrom,
-      older_unread_outside_window: olderUnreadOutsideWindow,
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
@@ -620,6 +670,8 @@ export async function runGuardedEmailSync(options?: {
       flows,
     };
   } catch (err) {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+    await closeImapCleanly();
     await releaseSyncLock().catch(() => {});
     return {
       ok: false,
@@ -642,11 +694,5 @@ export async function runGuardedEmailSync(options?: {
       flows,
       error: err instanceof Error ? err.message : "Error durante la sincronización IMAP.",
     };
-  } finally {
-    if (connected) {
-      await client.logout().catch(() => {
-        client.close();
-      });
-    }
   }
 }

@@ -87,6 +87,55 @@ const FLOW_LABELS: Record<TriageItem["flow_type"], string> = {
   otro: "Consultas / Otros",
 };
 
+const TECHNICAL_ERROR_REGEX =
+  /(postgres|neon|supabase|prisma|drizzle|sql|relation\s+"|column\s+"|syntax error|unexpected token|econnrefused|etimedout|imapflow|socket|stack)/i;
+
+function sanitizeOperatorError(raw: string | undefined, fallback: string): string {
+  const msg = (raw || "").trim();
+  if (!msg || TECHNICAL_ERROR_REGEX.test(msg)) {
+    return fallback;
+  }
+  return msg;
+}
+
+async function parseSafeJsonResponse<T = Record<string, unknown>>(
+  res: Response,
+  fallbackError: string
+): Promise<T> {
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  const isJson = contentType.includes("application/json");
+
+  if (!isJson) {
+    await res.text().catch(() => "");
+    if (res.status === 504 || res.status === 502 || res.status === 503 || res.status === 408) {
+      throw new Error(
+        "La sincronización demoró demasiado y se detuvo por seguridad; reintentá en unos segundos."
+      );
+    }
+    throw new Error(fallbackError);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error(fallbackError);
+  }
+
+  const record = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  if (!res.ok) {
+    if (res.status === 504 || res.status === 502 || res.status === 503 || res.status === 408) {
+      throw new Error(
+        "La sincronización demoró demasiado y se detuvo por seguridad; reintentá en unos segundos."
+      );
+    }
+    const rawErr = typeof record.error === "string" ? record.error : undefined;
+    throw new Error(sanitizeOperatorError(rawErr, fallbackError));
+  }
+
+  return record as T;
+}
+
 interface EmailInboxModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -161,8 +210,13 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         includeTriage: "true",
       });
       const res = await fetch(`/api/email/payments?${params.toString()}`, { cache: "no-store" });
-      const data = await res.json();
-      if (res.ok && data?.ok) {
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        items?: PaymentRecord[];
+        kpis?: PaymentKpis;
+        triage?: TriageItem[];
+      }>(res, "No pudimos cargar los pagos recibidos.");
+      if (data?.ok) {
         setPayments(Array.isArray(data.items) ? data.items : []);
         if (data.kpis) setKpis(data.kpis);
         if (Array.isArray(data.triage)) setTriageItems(data.triage);
@@ -181,8 +235,8 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         fetch("/api/email/inbox?limit=25", { cache: "no-store" }),
       ]);
 
-      if (statusRes.ok) {
-        const sData = await statusRes.json();
+      if (statusRes.ok && (statusRes.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
+        const sData = await statusRes.json().catch(() => null);
         if (sData?.config?.user) setAccountEmail(sData.config.user);
         if (typeof sData?.config?.auto_reply_enabled === "boolean") {
           setAutoReplyEnabled(sData.config.auto_reply_enabled);
@@ -219,19 +273,28 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         }
       }
 
-      const data = await inboxRes.json();
-      if (!inboxRes.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos conectar con la casilla de correo.");
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        emails?: EmailItem[];
+        unseen?: number;
+        total?: number;
+      }>(inboxRes, "No pudimos conectar con la casilla de correo. Reintentá en unos segundos.");
+      if (!data?.ok) {
+        throw new Error(
+          sanitizeOperatorError(data?.error, "No pudimos conectar con la casilla de correo.")
+        );
       }
 
-      setEmails(Array.isArray(data.emails) ? data.emails : []);
+      const fetchedEmails = Array.isArray(data.emails) ? data.emails : [];
+      setEmails(fetchedEmails);
       setUnseenCount(Number(data.unseen || 0));
       setTotalCount(Number(data.total || 0));
-      if (data.emails?.length > 0) {
+      if (fetchedEmails.length > 0) {
         setSelectedEmail((prev) => {
-          if (!prev) return data.emails[0];
-          const found = data.emails.find((e: EmailItem) => e.uid === prev.uid);
-          return found || data.emails[0];
+          if (!prev) return fetchedEmails[0];
+          const found = fetchedEmails.find((e: EmailItem) => e.uid === prev.uid);
+          return found || fetchedEmails[0];
         });
       }
     } catch (err) {
@@ -255,22 +318,49 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
       const res = await fetch("/api/email/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ maxEmails: 15, days: paymentDays }),
+        body: JSON.stringify({ maxEmails: 10, days: 3 }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "Error al sincronizar la casilla.");
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        partial?: boolean;
+        locked?: boolean;
+        paused?: boolean;
+        processed?: number;
+        duplicates?: number;
+        remaining?: number;
+        message?: string;
+        error?: string;
+      }>(
+        res,
+        "La sincronización demoró demasiado y se detuvo por seguridad; reintentá en unos segundos."
+      );
+      if (!data?.ok) {
+        throw new Error(
+          sanitizeOperatorError(data?.error, "No pudimos sincronizar la casilla. Reintentá en unos segundos.")
+        );
       }
       if (data.locked) {
-        showToast("Ya hay una sincronización en curso (lock anti-solapamiento activo).");
+        showToast("Ya hay una sincronización en curso (protección anti-solapamiento activa).");
+      } else if (data.paused) {
+        showToast("La sincronización automática está pausada.");
+      } else if (data.partial) {
+        showToast(
+          data.message ||
+            `Sincronización parcial: ${data.processed ?? 0} procesados antes del límite de seguridad. Reintentá en unos segundos.`
+        );
       } else {
         showToast(
-          `Sincronización OK: ${data.processed} procesados, ${data.duplicates} duplicados, ${data.remaining} pendientes en ventana.`
+          `Sincronización OK: ${data.processed ?? 0} procesados, ${data.duplicates ?? 0} duplicados, ${data.remaining ?? 0} pendientes en ventana.`
         );
       }
       await Promise.all([loadPayments(), loadInbox()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error en sincronización.");
+      setError(
+        sanitizeOperatorError(
+          err instanceof Error ? err.message : undefined,
+          "La sincronización demoró demasiado y se detuvo por seguridad; reintentá en unos segundos."
+        )
+      );
     } finally {
       setSyncing(false);
     }
@@ -286,9 +376,15 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ notify_per_interaction: nextValue }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos actualizar el modo de aviso a Admin.");
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        settings?: { notify_per_interaction?: boolean };
+      }>(res, "No pudimos actualizar el modo de aviso a Admin.");
+      if (!data?.ok) {
+        throw new Error(
+          sanitizeOperatorError(data?.error, "No pudimos actualizar el modo de aviso a Admin.")
+        );
       }
       const saved = Boolean(data.settings?.notify_per_interaction);
       setNotifyPerInteraction(saved);
@@ -327,9 +423,15 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ move_classified_in_gmail: nextValue }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos actualizar el etiquetado en Gmail.");
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        settings?: { move_classified_in_gmail?: boolean };
+      }>(res, "No pudimos actualizar el etiquetado en Gmail.");
+      if (!data?.ok) {
+        throw new Error(
+          sanitizeOperatorError(data?.error, "No pudimos actualizar el etiquetado en Gmail.")
+        );
       }
       const saved = Boolean(data.settings?.move_classified_in_gmail);
       setMoveInGmailEnabled(saved);
@@ -376,9 +478,15 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ auto_reply_enabled: nextValue }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos actualizar el modo de auto-respuesta.");
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        settings?: { auto_reply_enabled?: boolean };
+      }>(res, "No pudimos actualizar el modo de auto-respuesta.");
+      if (!data?.ok) {
+        throw new Error(
+          sanitizeOperatorError(data?.error, "No pudimos actualizar el modo de auto-respuesta.")
+        );
       }
       const saved = Boolean(data.settings?.auto_reply_enabled);
       setAutoReplyEnabled(saved);
@@ -403,9 +511,13 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ max_auto_replies_per_day: nextMax }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos actualizar el tope diario.");
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        settings?: { max_auto_replies_per_day?: number };
+      }>(res, "No pudimos actualizar el tope diario.");
+      if (!data?.ok) {
+        throw new Error(sanitizeOperatorError(data?.error, "No pudimos actualizar el tope diario."));
       }
       const saved = Number(data.settings?.max_auto_replies_per_day ?? nextMax);
       setMaxAutoRepliesPerDay(saved);
@@ -443,9 +555,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos actualizar el pago.");
+      const data = await parseSafeJsonResponse<{ ok?: boolean; error?: string }>(
+        res,
+        "No pudimos actualizar el pago."
+      );
+      if (!data?.ok) {
+        throw new Error(sanitizeOperatorError(data?.error, "No pudimos actualizar el pago."));
       }
       showToast(successMsg);
       await loadPayments();
@@ -503,9 +618,15 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
           body: selectedEmail.text || selectedEmail.snippet,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "No pudimos generar el borrador con Caralita IA.");
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        draft?: { subject: string; body: string };
+      }>(res, "No pudimos generar el borrador con Caralita IA.");
+      if (!data?.ok || !data.draft) {
+        throw new Error(
+          sanitizeOperatorError(data?.error, "No pudimos generar el borrador con Caralita IA.")
+        );
       }
       setMode("compose");
       setTo(selectedEmail.fromEmail || selectedEmail.from);
@@ -536,9 +657,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
           references: selectedEmail?.messageId || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || "Error al enviar el correo.");
+      const data = await parseSafeJsonResponse<{ ok?: boolean; error?: string }>(
+        res,
+        "Error al enviar el correo."
+      );
+      if (!data?.ok) {
+        throw new Error(sanitizeOperatorError(data?.error, "Error al enviar el correo."));
       }
       showToast(`Correo enviado correctamente a ${to.trim()}`);
       setMode("read");
@@ -569,7 +693,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                Conexión de correo activa · {totalCount} mensajes ({unseenCount} sin leer) · Auto-respuestas hoy:{" "}
+                Conexión de correo activa · INBOX (últimos 3 días): {totalCount} mensajes ({unseenCount} sin leer) · Auto-respuestas hoy:{" "}
                 <strong className="text-sky-300">
                   {autoRepliesToday} / {maxAutoRepliesPerDay}
                 </strong>

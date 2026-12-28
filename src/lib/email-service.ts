@@ -132,9 +132,9 @@ function createImapClient() {
     host: c.imapHost,
     port: c.imapPort,
     secure: true,
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 15_000,
+    connectionTimeout: 5_000,
+    greetingTimeout: 5_000,
+    socketTimeout: 7_000,
     auth: {
       user: c.user,
       pass: c.pass,
@@ -204,128 +204,190 @@ export async function fetchInboxEmails(options?: {
   limit?: number;
   folder?: string;
   unseenOnly?: boolean;
-}): Promise<{ emails: EmailMessageItem[]; total: number; unseen: number; folder: string }> {
+  days?: number;
+}): Promise<{
+  emails: EmailMessageItem[];
+  total: number;
+  unseen: number;
+  folder: string;
+  partial?: boolean;
+  windowDays: number;
+}> {
   const limit = Math.min(Math.max(options?.limit ?? 20, 1), 50);
-  const folder = options?.folder || "INBOX";
+  // Política estricta: consultar ÚNICAMENTE INBOX (nunca [Gmail]/Todos ni carpetas históricas)
+  const folder = "INBOX";
   const unseenOnly = Boolean(options?.unseenOnly);
+  const windowDays = Math.min(Math.max(options?.days ?? 3, 1), 3);
+  const sinceDate = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+  const INBOX_TIMEOUT_MS = 8_000;
 
   const client = createImapClient();
   let connected = false;
-  try {
+  let timedOut = false;
+  let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+  const emails: EmailMessageItem[] = [];
+  let total = 0;
+  let unseen = 0;
+
+  const closeImapCleanly = async () => {
+    if (!connected) return;
+    connected = false;
+    try {
+      await Promise.race([
+        client.logout(),
+        new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+      ]);
+    } catch {
+      // Fallback
+    }
+    try {
+      client.close();
+    } catch {
+      // Ignorar
+    }
+  };
+
+  const timeoutPromise = new Promise<"timeout">((resolve) => {
+    timeoutHandle = setTimeout(() => {
+      timedOut = true;
+      try {
+        client.close();
+      } catch {
+        // Ignorar
+      }
+      resolve("timeout");
+    }, INBOX_TIMEOUT_MS);
+  });
+
+  const executeFetch = async (): Promise<"completed"> => {
     await client.connect();
     connected = true;
+    if (timedOut) return "completed";
 
     const lock = await client.getMailboxLock(folder);
     try {
-    const status = await client.status(folder, { messages: true, unseen: true });
-    const total = status && typeof status === "object" ? status.messages ?? 0 : 0;
-    const unseen = status && typeof status === "object" ? status.unseen ?? 0 : 0;
+      // Conteos y UIDs estrictamente dentro de la ventana operativa de 3 días en INBOX
+      const [allWindowSearch, unseenWindowSearch] = await Promise.all([
+        client.search({ since: sinceDate }, { uid: true }),
+        client.search({ seen: false, since: sinceDate }, { uid: true }),
+      ]);
 
-    if (total === 0) {
-      return { emails: [], total: 0, unseen: 0, folder };
-    }
+      const allWindowUids = Array.isArray(allWindowSearch) ? allWindowSearch : [];
+      const unseenWindowUids = Array.isArray(unseenWindowSearch) ? unseenWindowSearch : [];
+      total = allWindowUids.length;
+      unseen = unseenWindowUids.length;
 
-    let uids: number[] = [];
-    if (unseenOnly) {
-      const searchResult = await client.search({ seen: false }, { uid: true });
-      uids = Array.isArray(searchResult) ? searchResult : [];
-    } else {
-      const startSeq = Math.max(1, total - limit + 1);
-      const range = `${startSeq}:${total}`;
-      for await (const msg of client.fetch(range, { uid: true })) {
-        uids.push(msg.uid);
+      const sourceUids = unseenOnly ? unseenWindowUids : allWindowUids;
+      const targetUids = sourceUids.slice(-limit).reverse();
+      if (targetUids.length === 0 || timedOut) {
+        return "completed";
       }
-    }
 
-    const targetUids = uids.slice(-limit).reverse();
-    if (targetUids.length === 0) {
-      return { emails: [], total, unseen, folder };
-    }
+      const uidSet = targetUids.join(",");
 
-    const emails: EmailMessageItem[] = [];
-    const uidSet = targetUids.join(",");
+      for await (const msg of client.fetch(
+        uidSet,
+        { uid: true, flags: true, envelope: true, source: true },
+        { uid: true }
+      )) {
+        if (timedOut) break;
+        let text = "";
+        let html: string | null = null;
+        let subject = msg.envelope?.subject || "(Sin asunto)";
+        let fromName = "";
+        let fromEmail = "";
+        let fromFull = "";
+        let toFull = "";
+        let messageId: string | null = msg.envelope?.messageId || null;
+        let dateIso = msg.envelope?.date ? new Date(msg.envelope.date).toISOString() : new Date().toISOString();
 
-    for await (const msg of client.fetch(
-      uidSet,
-      { uid: true, flags: true, envelope: true, source: true },
-      { uid: true }
-    )) {
-      let text = "";
-      let html: string | null = null;
-      let subject = msg.envelope?.subject || "(Sin asunto)";
-      let fromName = "";
-      let fromEmail = "";
-      let fromFull = "";
-      let toFull = "";
-      let messageId: string | null = msg.envelope?.messageId || null;
-      let dateIso = msg.envelope?.date ? new Date(msg.envelope.date).toISOString() : new Date().toISOString();
-
-      if (msg.source) {
-        try {
-          const parsed = await simpleParser(msg.source);
-          subject = parsed.subject || subject;
-          text = (parsed.text || "").trim();
-          html = typeof parsed.html === "string" ? parsed.html : null;
-          messageId = parsed.messageId || messageId;
-          if (parsed.date) {
-            dateIso = parsed.date.toISOString();
+        if (msg.source) {
+          try {
+            const parsed = await simpleParser(msg.source);
+            subject = parsed.subject || subject;
+            text = (parsed.text || "").trim();
+            html = typeof parsed.html === "string" ? parsed.html : null;
+            messageId = parsed.messageId || messageId;
+            if (parsed.date) {
+              dateIso = parsed.date.toISOString();
+            }
+            const firstFrom = parsed.from?.value?.[0];
+            if (firstFrom) {
+              fromName = firstFrom.name || "";
+              fromEmail = firstFrom.address || "";
+              fromFull = parsed.from?.text || `${fromName} <${fromEmail}>`.trim();
+            }
+            if (parsed.to) {
+              toFull = Array.isArray(parsed.to)
+                ? parsed.to.map((t) => t.text).join(", ")
+                : parsed.to.text;
+            }
+          } catch {
+            // Fallback to envelope metadata
           }
-          const firstFrom = parsed.from?.value?.[0];
-          if (firstFrom) {
-            fromName = firstFrom.name || "";
-            fromEmail = firstFrom.address || "";
-            fromFull = parsed.from?.text || `${fromName} <${fromEmail}>`.trim();
-          }
-          if (parsed.to) {
-            toFull = Array.isArray(parsed.to)
-              ? parsed.to.map((t) => t.text).join(", ")
-              : parsed.to.text;
-          }
-        } catch {
-          // Fallback to envelope metadata
         }
+
+        if (!fromEmail && msg.envelope?.from?.[0]) {
+          const f = msg.envelope.from[0];
+          fromName = f.name || "";
+          fromEmail = f.address || "";
+          fromFull = fromName ? `${fromName} <${fromEmail}>` : fromEmail;
+        }
+
+        const snippetSource = text || (html ? html.replace(/<[^>]+>/g, " ") : "");
+        const snippet = snippetSource.replace(/\s+/g, " ").trim().slice(0, 180);
+
+        emails.push({
+          uid: msg.uid,
+          messageId,
+          subject,
+          from: fromFull || fromEmail || "Desconocido",
+          fromName: fromName || fromEmail || "Desconocido",
+          fromEmail,
+          to: toFull,
+          date: dateIso,
+          seen: Boolean(msg.flags?.has("\\Seen")),
+          snippet,
+          text: text.slice(0, 8000),
+          html,
+          folder,
+        });
       }
 
-      if (!fromEmail && msg.envelope?.from?.[0]) {
-        const f = msg.envelope.from[0];
-        fromName = f.name || "";
-        fromEmail = f.address || "";
-        fromFull = fromName ? `${fromName} <${fromEmail}>` : fromEmail;
-      }
-
-      const snippetSource = text || (html ? html.replace(/<[^>]+>/g, " ") : "");
-      const snippet = snippetSource.replace(/\s+/g, " ").trim().slice(0, 180);
-
-      emails.push({
-        uid: msg.uid,
-        messageId,
-        subject,
-        from: fromFull || fromEmail || "Desconocido",
-        fromName: fromName || fromEmail || "Desconocido",
-        fromEmail,
-        to: toFull,
-        date: dateIso,
-        seen: Boolean(msg.flags?.has("\\Seen")),
-        snippet,
-        text: text.slice(0, 8000),
-        html,
-        folder,
-      });
-    }
-
-    // Ordenar del más reciente al más antiguo
-    emails.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-
-    return { emails, total, unseen, folder };
+      // Ordenar del más reciente al más antiguo
+      emails.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      return "completed";
     } finally {
-      lock.release();
+      try {
+        lock.release();
+      } catch {
+        // Ignorar si ya se cerró por timeout
+      }
     }
-  } finally {
-    if (connected) {
-      await client.logout().catch(() => {
-        client.close();
-      });
-    }
+  };
+
+  try {
+    const outcome = await Promise.race([
+      executeFetch().catch((err) => {
+        if (timedOut) return "timeout" as const;
+        throw err;
+      }),
+      timeoutPromise,
+    ]);
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+    await closeImapCleanly();
+    return {
+      emails,
+      total,
+      unseen,
+      folder,
+      partial: timedOut || outcome === "timeout" || undefined,
+      windowDays,
+    };
+  } catch (err) {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+    await closeImapCleanly();
+    throw err;
   }
 }
 

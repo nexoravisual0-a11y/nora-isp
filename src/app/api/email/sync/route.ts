@@ -44,7 +44,8 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await runGuardedEmailSync({ maxEmails, days });
-    return NextResponse.json(result, { status: result.ok ? 200 : 500 });
+    const status = result.ok ? (result.partial ? 202 : 200) : 500;
+    return NextResponse.json(result, { status });
   } catch (err) {
     console.error("[API /api/email/sync POST]:", err);
     return NextResponse.json(
