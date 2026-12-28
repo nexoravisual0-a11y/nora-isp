@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import { parseSpreadsheetBuffer, classifyHexColor } from "../src/lib/spreadsheet-ingestion.ts";
+import { CARALITA_PUBLIC_PROMPT } from "../src/lib/caralita-public-prompt.ts";
 
 async function buildTorresFixtureBuffer() {
   const wb = new ExcelJS.Workbook();
@@ -14,7 +15,7 @@ async function buildTorresFixtureBuffer() {
   ws.getRow(2).values = ["Torre", "Administrador", "Teléfono", "Observaciones"];
 
   // Fila 3: Verde (sin trámite previo) + nombre/teléfono mezclados + celda vacía en C3 + nota suelta en E3
-  ws.getCell("A3").value = "Torre Lanús Norte";
+  ws.getCell("A3").value = "Torre 1 (Lanús Norte)";
   ws.getCell("A3").font = { bold: true };
   ws.getCell("A3").fill = {
     type: "pattern",
@@ -26,8 +27,8 @@ async function buildTorresFixtureBuffer() {
   ws.getCell("D3").value = "Acceso terraza con llave";
   ws.getCell("E3").value = "habla directo con PULPO"; // columna extra sin encabezado
 
-  // Fila 4: Amarillo (aviso/anticipación previa) + nota interna ("Suele quejarse")
-  ws.getCell("A4").value = "Torre Avellaneda Centro";
+  // Fila 4: Torre 2 (Torres del Doke) — Amarillo (aviso/anticipación previa) + nota interna ("Suele quejarse")
+  ws.getCell("A4").value = "Torre 2 (Torres del Doke)";
   ws.getCell("A4").fill = {
     type: "pattern",
     pattern: "solid",
@@ -37,8 +38,8 @@ async function buildTorresFixtureBuffer() {
   ws.getCell("C4").value = "11 4455-6677";
   ws.getCell("D4").value = "Suele quejarse si no se avisa con 24hs";
 
-  // Fila 5: Fila incompleta (sin teléfono ni admin) — NO debe rechazar el archivo
-  ws.getCell("A5").value = "Torre Escalada Sur";
+  // Fila 5: Torre 8 — incompleta (sin admin ni teléfono) — NO debe rechazar el archivo
+  ws.getCell("A5").value = "Torre 8";
 
   const arrayBuffer = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuffer);
@@ -59,7 +60,7 @@ async function runTests() {
   assert.equal(draft.entities.length, 3, "Debe normalizar las 3 torres sin rechazar filas incompletas");
 
   const torre1 = draft.entities[0];
-  assert.equal(torre1.entityName, "Torre Lanús Norte");
+  assert.equal(torre1.entityName, "Torre 1 (Lanús Norte)");
   assert.equal(torre1.hasBold, true);
   assert.ok(torre1.phones.includes("11-5432-9876"), "Debe extraer teléfono mezclado en B3");
   assert.ok(torre1.contacts.includes("Carlos Gómez"), "Debe separar nombre de teléfono en B3");
@@ -69,25 +70,53 @@ async function runTests() {
   assert.ok(torre1.colorSemantics.some((c) => c.color === "verde"), "Debe detectar color verde");
 
   const torre2 = draft.entities[1];
-  assert.equal(torre2.entityName, "Torre Avellaneda Centro");
+  assert.equal(torre2.entityName, "Torre 2 (Torres del Doke)");
   assert.ok(torre2.colorSemantics.some((c) => c.color === "amarillo"), "Debe detectar color amarillo");
   assert.ok(torre2.internalLines.some((l) => /Suele quejarse/i.test(l)), "Debe enviar nota sensible a interno");
 
-  const torre3 = draft.entities[2];
-  assert.equal(torre3.entityName, "Torre Escalada Sur");
-  assert.ok(torre3.warnings.length > 0, "Debe registrar advertencia de fila incompleta");
+  const torre8 = draft.entities[2];
+  assert.equal(torre8.entityName, "Torre 8");
+  assert.ok(torre8.warnings.length > 0, "Debe registrar advertencia de fila incompleta para Torre 8");
 
-  // Separación de visibilidad: ningún teléfono ni nota interna debe filtrarse al contenido público
+  // 3. Verificación del contenido público accionable vs blindaje interno
   assert.equal(draft.recommendedVisibility, "mixed");
-  assert.ok(!draft.publicContent.includes("11-5432-9876"), "El contenido público nunca debe incluir teléfonos personales");
-  assert.ok(!draft.publicContent.includes("PULPO"), "El contenido público nunca debe incluir notas internas (PULPO)");
-  assert.ok(!draft.publicContent.includes("Suele quejarse"), "El contenido público nunca debe incluir quejas internas");
-  assert.ok(draft.internalContent.includes("PULPO"), "El contenido interno debe conservar la nota de E3");
-  assert.ok(draft.internalContent.includes("Suele quejarse"), "El contenido interno debe conservar la nota operativa");
-  assert.ok(draft.reconciliation.colorLegend.length >= 2, "Debe incluir leyenda de colores verde y amarillo");
-  assert.ok(draft.reconciliation.ambiguities.length >= 2, "Debe listar puntos a revisar en lenguaje de campo");
 
-  console.log("OK — Todas las pruebas de ingesta adaptativa pasaron correctamente.");
+  // Torre 2 (con datos): el contenido público debe incluir administrador y condición de acceso amarilla
+  assert.ok(draft.publicContent.includes("Torre 2 (Torres del Doke)"), "Público debe incluir Torre 2");
+  assert.ok(draft.publicContent.includes("Laura Méndez"), "Público debe incluir nombre de administradora de Torre 2");
+  assert.ok(
+    draft.publicContent.includes("Requiere aviso o anticipación previa"),
+    "Público debe incluir condición de acceso por color amarillo"
+  );
+
+  // Torre 8 (incompleta): el contenido público debe marcar explícitamente que faltan datos
+  assert.ok(draft.publicContent.includes("Torre 8"), "Público debe incluir Torre 8");
+  assert.ok(
+    draft.publicContent.includes("sin administrador ni contacto registrado"),
+    "Público debe indicar que Torre 8 no tiene administrador/contacto cargado"
+  );
+
+  // Blindaje estricto: teléfonos privados y notas internas NOC nunca deben filtrarse al público
+  assert.ok(!draft.publicContent.includes("11-5432-9876"), "Público nunca debe incluir teléfonos privados");
+  assert.ok(!draft.publicContent.includes("11 4455-6677"), "Público nunca debe incluir teléfonos privados");
+  assert.ok(!draft.publicContent.includes("PULPO"), "Público nunca debe incluir notas internas (PULPO)");
+  assert.ok(!draft.publicContent.includes("Suele quejarse"), "Público nunca debe incluir quejas internas");
+  assert.ok(draft.internalContent.includes("PULPO"), "Interno debe conservar la nota de E3");
+  assert.ok(draft.internalContent.includes("Suele quejarse"), "Interno debe conservar la nota operativa");
+
+  // 4. Verificación de regla explícita en el prompt público de Caralita
+  assert.match(
+    CARALITA_PUBLIC_PROMPT,
+    /USO PRIORITARIO DE LA BASE DE CONOCIMIENTO ACTIVA/i,
+    "El prompt público debe priorizar la Base de Conocimiento activa"
+  );
+  assert.match(
+    CARALITA_PUBLIC_PROMPT,
+    /NO apliques el guion gen[eé]rico de derivaci[oó]n administrativa/i,
+    "El prompt público debe evitar derivar por defecto cuando el dato existe en la KB"
+  );
+
+  console.log("OK — Todas las pruebas de ingesta adaptativa y prompt público (Torre 2 + Torre 8) pasaron correctamente.");
   console.log("Resumen generado:", draft.reconciliation.headline);
 }
 

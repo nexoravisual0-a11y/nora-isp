@@ -414,6 +414,7 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
 
       // Detectar teléfonos y nombres mezclados en una misma celda
       const { phones: foundPhones, remainder, wasMixed } = extractPhonesAndRemainder(cell.text);
+      const isContactCol = /admin|contacto|encargad|portero|responsable/i.test(fieldLabel);
       if (foundPhones.length > 0) {
         for (const p of foundPhones) {
           if (!phones.includes(p)) phones.push(p);
@@ -424,24 +425,41 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
             `Nombre y teléfono mezclados en ${cell.address} ("${cell.text}") → separado como contacto "${remainder}" y tel. ${foundPhones.join(", ")}.`
           );
         }
-      } else if (/admin|contacto|encargad|portero|responsable/i.test(fieldLabel)) {
+      } else if (isContactCol) {
         contacts.push(cell.text);
       }
 
       // Separar visibilidad pública vs interna
-      if (isInternalText(fieldLabel, cell.text)) {
+      const hasSensitiveNote = INTERNAL_NOTE_PATTERNS.some((re) => re.test(cell.text));
+      const hasEmail = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(cell.text);
+
+      if (isContactCol && !hasSensitiveNote && !hasEmail) {
+        // El nombre del administrador/contacto (sin teléfono privado) es accionable para Caralita
+        const cleanContactName = foundPhones.length > 0 ? remainder : cell.text;
+        if (cleanContactName && cleanContactName.length >= 2) {
+          publicLines.push(`${fieldLabel}: ${cleanContactName}`);
+        }
+        // El valor completo (incluyendo teléfono si vino mezclado) queda en interno
+        internalLines.push(`${fieldLabel}: ${cell.text}`);
+      } else if (isInternalText(fieldLabel, cell.text)) {
         internalLines.push(`${fieldLabel}: ${cell.text}`);
       } else if (isPublicSafeHeader(fieldLabel)) {
         publicLines.push(`${fieldLabel}: ${cell.text}`);
       } else {
-        // Por defecto, si no es claramente público y la hoja tiene datos internos, ser conservador
+        // Por defecto, si no es claramente público, ser conservador
         internalLines.push(`${fieldLabel}: ${cell.text}`);
       }
     }
 
-    // Agregar semántica de colores como dato interno de campo
+    // Agregar semántica de colores: condición de acceso accionable en público + detalle de celda en interno
     for (const cs of colorSemantics) {
       internalLines.push(`Color ${cs.color} (${cs.cell}): ${cs.meaning}`);
+      if (cs.color === "verde" || cs.color === "amarillo" || cs.color === "rojo") {
+        const conditionLine = `Condición de acceso: ${cs.meaning}`;
+        if (!publicLines.includes(conditionLine)) {
+          publicLines.push(conditionLine);
+        }
+      }
     }
 
     // Determinar nombre principal de la entidad (primera columna con texto o campo tipo Torre/Edificio/Nombre)
@@ -458,6 +476,9 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
     }
     if (headerRowIdx >= 0 && Object.keys(fields).length < Math.min(headerMap.size, 2)) {
       warnings.push(`Fila ${row.rowNumber} (${entityName}): fila incompleta (solo ${Object.keys(fields).length} campo con datos).`);
+      if (publicLines.length > 0 && contacts.length === 0) {
+        publicLines.push("Estado de datos: sin administrador ni contacto registrado aún.");
+      }
     }
 
     const visibility: DocVisibility =

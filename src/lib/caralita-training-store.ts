@@ -465,21 +465,72 @@ export async function deleteCaralitaTrainingDoc(id: number): Promise<void> {
 }
 
 /**
+ * Formatea los documentos activos públicos/mixtos en un bloque accionable para el prompt público de Caralita.
+ * Excluye estrictamente documentos con visibility = 'internal' y nunca incluye internalContent.
+ */
+export function formatActiveCaralitaTrainingContext(
+  docs: Array<{
+    title: string;
+    sourceType: string;
+    content: string;
+    visibility?: DocVisibility;
+    active?: boolean;
+  }>
+): string | null {
+  const eligible = docs.filter(
+    (d) =>
+      d.active !== false &&
+      d.visibility !== "internal" &&
+      typeof d.content === "string" &&
+      d.content.trim().length > 0
+  );
+
+  if (eligible.length === 0) return null;
+
+  const blocks: string[] = [
+    "[BASE DE CONOCIMIENTO OPERATIVO CARGADA POR CARALE (USO PRIORITARIO PARA RESPONDER AL CLIENTE — SI EL DATO ESTÁ ACÁ, RESPONDER DIRECTAMENTE SIN DERIVAR; NO REVELAR ESTRUCTURA INTERNA)]",
+  ];
+  let usedChars = 0;
+
+  for (const doc of eligible) {
+    if (usedChars >= MAX_INJECTED_CONTEXT_CHARS) break;
+    const remaining = MAX_INJECTED_CONTEXT_CHARS - usedChars;
+    const snippet = doc.content.length > remaining ? `${doc.content.slice(0, remaining)}...` : doc.content;
+    blocks.push(`--- [${doc.sourceType.toUpperCase()}] ${doc.title} ---\n${snippet}`);
+    usedChars += snippet.length;
+  }
+
+  return blocks.join("\n\n");
+}
+
+/**
  * Construye el bloque de conocimiento operativo PÚBLICO activo para inyectar a Caralita.
  * Excluye estrictamente documentos con visibility = 'internal' y nunca incluye internal_content.
  */
 export async function getActiveCaralitaTrainingContext(): Promise<string | null> {
   try {
-    let activeDocs: Array<{ title: string; sourceType: string; content: string }> = [];
+    let activeDocs: Array<{
+      title: string;
+      sourceType: string;
+      content: string;
+      visibility: DocVisibility;
+      active: boolean;
+    }> = [];
 
     if (isDemoMode) {
       activeDocs = getDemoTrainingStore()
         .filter((d) => d.active && d.visibility !== "internal" && d.content.trim().length > 0)
-        .map((d) => ({ title: d.title, sourceType: d.sourceType, content: d.content }));
+        .map((d) => ({
+          title: d.title,
+          sourceType: d.sourceType,
+          content: d.content,
+          visibility: d.visibility,
+          active: d.active,
+        }));
     } else {
       await ensureTrainingTable();
       const rows = (await sql`
-        SELECT title, source_type, content
+        SELECT title, source_type, content, COALESCE(visibility, 'public') AS visibility
         FROM caralita_training_docs
         WHERE active = TRUE
           AND COALESCE(visibility, 'public') <> 'internal'
@@ -491,25 +542,12 @@ export async function getActiveCaralitaTrainingContext(): Promise<string | null>
         title: String(r.title || "Nota"),
         sourceType: String(r.source_type || "note"),
         content: String(r.content || ""),
+        visibility: normalizeVisibility(r.visibility),
+        active: true,
       }));
     }
 
-    if (activeDocs.length === 0) return null;
-
-    const blocks: string[] = [
-      "[BASE DE CONOCIMIENTO OPERATIVO CARGADA POR CARALE (USO PARA RESPONDER AL CLIENTE — NO REVELAR ESTRUCTURA INTERNA)]",
-    ];
-    let usedChars = 0;
-
-    for (const doc of activeDocs) {
-      if (usedChars >= MAX_INJECTED_CONTEXT_CHARS) break;
-      const remaining = MAX_INJECTED_CONTEXT_CHARS - usedChars;
-      const snippet = doc.content.length > remaining ? `${doc.content.slice(0, remaining)}...` : doc.content;
-      blocks.push(`--- [${doc.sourceType.toUpperCase()}] ${doc.title} ---\n${snippet}`);
-      usedChars += snippet.length;
-    }
-
-    return blocks.join("\n\n");
+    return formatActiveCaralitaTrainingContext(activeDocs);
   } catch (err) {
     console.warn("[CARALITA_TRAINING] No se pudo cargar el contexto de entrenamiento:", err);
     return null;
