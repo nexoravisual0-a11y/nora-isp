@@ -166,6 +166,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
     "important_only"
   );
   const [updatingAdminWaMirror, setUpdatingAdminWaMirror] = useState(false);
+  const [sendingAdminWaId, setSendingAdminWaId] = useState<number | null>(null);
   const [autoRepliesToday, setAutoRepliesToday] = useState(0);
   const [maxAutoRepliesPerDay, setMaxAutoRepliesPerDay] = useState(50);
   const [updatingMaxReplies, setUpdatingMaxReplies] = useState(false);
@@ -511,6 +512,60 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
     ].join("\n");
     navigator.clipboard?.writeText(msg);
     showToast("Detalle de interacción copiado para WhatsApp Admin (+54 9 11 6689-6008).");
+  };
+
+  const handleSendTriageToAdminWhatsApp = async (t: TriageItem) => {
+    setSendingAdminWaId(t.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/email/triage/${t.id}/notify-admin`, {
+        method: "POST",
+      });
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        delivered?: boolean;
+        alreadySent?: boolean;
+        admin_wa_status?: "sent" | "failed" | "pending";
+        admin_wa_error?: string | null;
+        error?: string;
+      }>(res, "No pudimos enviar el aviso al WhatsApp de Administración.");
+
+      const nextStatus = data.admin_wa_status || (data.delivered ? "sent" : "failed");
+      const nextError = data.admin_wa_error || (data.delivered ? null : data.error || null);
+
+      setTriageItems((prev) =>
+        prev.map((item) =>
+          item.id === t.id
+            ? {
+                ...item,
+                admin_wa_status: nextStatus,
+                admin_wa_sent_at:
+                  nextStatus === "sent" ? new Date().toISOString() : item.admin_wa_sent_at,
+                admin_wa_error: nextError,
+              }
+            : item
+        )
+      );
+
+      if (data.alreadySent) {
+        showToast("Este registro ya había sido enviado al WhatsApp de Administración.");
+      } else if (data.delivered) {
+        showToast("Aviso enviado correctamente al WhatsApp de Administración (+54 9 11 6689-6008).");
+      } else {
+        showToast(
+          nextError ||
+            "No se pudo enviar por WhatsApp (sin sesión activa). Quedó marcado como fallido."
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No pudimos enviar el aviso al WhatsApp de Administración."
+      );
+    } finally {
+      setSendingAdminWaId(null);
+    }
   };
 
   const handleToggleMoveInGmail = async () => {
@@ -1456,9 +1511,66 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                       </span>
                     </div>
                     <div className="text-xs text-slate-200 font-semibold">Asunto: {b.subject}</div>
+                    <div className="text-xs text-sky-300 font-medium">
+                      Acción sugerida: {b.proposed_action}
+                    </div>
                     <div className="text-[11px] text-slate-400">
                       Estado: <strong className="text-amber-300 uppercase">{b.status}</strong> · Etiqueta:{" "}
                       <code className="text-slate-300">{b.gmail_label || "CARALE/No-Entregados"}</code>
+                    </div>
+                    <div className="pt-1.5 flex items-center gap-2 flex-wrap">
+                      {b.admin_wa_status === "sent" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Enviado a WhatsApp Admin
+                        </span>
+                      ) : b.admin_wa_status === "failed" ? (
+                        <span
+                          title={
+                            b.admin_wa_error ||
+                            "No se pudo enviar el aviso por WhatsApp (revisar sesión)."
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-semibold"
+                        >
+                          <AlertTriangle className="w-3 h-3" />
+                          Fallido
+                          {b.admin_wa_error ? ` · ${b.admin_wa_error}` : ""}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300 text-[11px] font-semibold">
+                          <Clock className="w-3 h-3" />
+                          Pendiente
+                        </span>
+                      )}
+
+                      {b.admin_wa_status !== "sent" && (
+                        <button
+                          type="button"
+                          disabled={sendingAdminWaId === b.id}
+                          onClick={() => void handleSendTriageToAdminWhatsApp(b)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                        >
+                          {sendingAdminWaId === b.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Send className="w-3 h-3" />
+                          )}
+                          {sendingAdminWaId === b.id
+                            ? "Enviando..."
+                            : b.admin_wa_status === "failed"
+                            ? "Reintentar envío"
+                            : "Enviar ahora"}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopyTriageInteractionForAdmin(b)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold transition cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        Copiar
+                      </button>
                     </div>
                   </div>
                 ))
@@ -1610,21 +1722,12 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                   <div className="text-xs text-slate-300">De: {t.from_email}</div>
                   <div className="text-xs text-sky-300 font-medium">Propuesta: {t.proposed_action}</div>
                   <div className="pt-1 flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyTriageInteractionForAdmin(t)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 text-[11px] font-semibold"
-                    >
-                      <Copy className="w-3 h-3" />
-                      Copiar para WhatsApp Admin (+54 9 11 6689-6008)
-                    </button>
-                    {t.admin_wa_status === "sent" && (
+                    {t.admin_wa_status === "sent" ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold">
                         <CheckCircle2 className="w-3 h-3" />
-                        Avisado a WhatsApp Admin
+                        Enviado a WhatsApp Admin
                       </span>
-                    )}
-                    {(t.admin_wa_status === "failed" || t.admin_wa_status === "pending") && (
+                    ) : t.admin_wa_status === "failed" ? (
                       <span
                         title={
                           t.admin_wa_error ||
@@ -1633,10 +1736,44 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-semibold"
                       >
                         <AlertTriangle className="w-3 h-3" />
-                        WhatsApp Admin pendiente/fallido
+                        Fallido
                         {t.admin_wa_error ? ` · ${t.admin_wa_error}` : ""}
                       </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300 text-[11px] font-semibold">
+                        <Clock className="w-3 h-3" />
+                        Pendiente
+                      </span>
                     )}
+
+                    {t.admin_wa_status !== "sent" && (
+                      <button
+                        type="button"
+                        disabled={sendingAdminWaId === t.id}
+                        onClick={() => void handleSendTriageToAdminWhatsApp(t)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                      >
+                        {sendingAdminWaId === t.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Send className="w-3 h-3" />
+                        )}
+                        {sendingAdminWaId === t.id
+                          ? "Enviando..."
+                          : t.admin_wa_status === "failed"
+                          ? "Reintentar envío"
+                          : "Enviar ahora"}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyTriageInteractionForAdmin(t)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-semibold transition cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      Copiar
+                    </button>
                   </div>
                   {t.proposed_reply && (
                     <div className="mt-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 whitespace-pre-wrap">

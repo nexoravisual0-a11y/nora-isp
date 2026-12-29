@@ -1052,13 +1052,31 @@ export async function listEmailTriage(limit = 30): Promise<EmailTriageRecord[]> 
     ORDER BY received_at DESC
     LIMIT ${limit}
   `;
-  return rows.map((r) => ({
+  return rows.map(normalizeTriageRow);
+}
+
+export async function getEmailTriageById(id: number): Promise<EmailTriageRecord | null> {
+  if (!Number.isFinite(id) || id <= 0) return null;
+  if (isDemoMode) {
+    return memoryTriage.find((t) => t.id === id) || null;
+  }
+  await ensureEmailTables();
+  const rows = await sql`
+    SELECT * FROM carale_email_triage
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+  return rows[0] ? normalizeTriageRow(rows[0]) : null;
+}
+
+function normalizeTriageRow(r: Record<string, unknown>): EmailTriageRecord {
+  return {
     id: Number(r.id),
     uid: r.uid ? Number(r.uid) : null,
     message_id: String(r.message_id),
     from_email: String(r.from_email),
     subject: String(r.subject),
-    received_at: new Date(r.received_at).toISOString(),
+    received_at: new Date(String(r.received_at)).toISOString(),
     flow_type: String(r.flow_type) as TriageFlowType,
     proposed_action: String(r.proposed_action),
     proposed_reply: r.proposed_reply ? String(r.proposed_reply) : null,
@@ -1077,8 +1095,8 @@ export async function listEmailTriage(limit = 30): Promise<EmailTriageRecord[]> 
     status: String(r.status),
     retry_count: Number(r.retry_count || 0),
     last_error: r.last_error ? String(r.last_error) : null,
-    updated_at: new Date(r.updated_at).toISOString(),
-  }));
+    updated_at: new Date(String(r.updated_at)).toISOString(),
+  };
 }
 
 function normalizePaymentRow(r: Record<string, unknown>): EmailPaymentRecord {

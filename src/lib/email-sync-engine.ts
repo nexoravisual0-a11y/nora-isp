@@ -21,6 +21,7 @@ import {
   upsertTriageRecord,
   type AdminWhatsAppMirrorScope,
   type BounceReason,
+  type EmailTriageRecord,
   type TriageFlowType,
 } from "@/lib/email-payments-store";
 
@@ -111,7 +112,8 @@ export function resolveAdminMirrorStatusLabel(params: {
   flowType: TriageFlowType;
   isUrgent: boolean;
   isDerived: boolean;
-}): "urgente" | "sin comprobante" | "derivado" | "respondido" {
+}): "rebote / no entregado" | "urgente" | "sin comprobante" | "derivado" | "respondido" {
+  if (params.flowType === "rebote_saldo_deudor") return "rebote / no entregado";
   if (params.isUrgent) return "urgente";
   if (params.flowType === "respuesta_sin_comprobante") return "sin comprobante";
   if (params.isDerived) return "derivado";
@@ -143,20 +145,128 @@ export function buildAdminWhatsAppMirrorMessage(params: {
   statusLabel: string;
   shortSummary: string;
   replySent: string | null;
+  bouncedRecipient?: string | null;
+  bounceReason?: string | null;
 }): string {
-  const summaryClean = params.shortSummary.replace(/\s+/g, " ").trim().slice(0, 220);
-  const replyClean = params.replySent
-    ? params.replySent.replace(/\s+/g, " ").trim().slice(0, 320)
-    : "Sin respuesta automática enviada (derivado a Administración).";
-
-  return [
-    "📩 Registro de correo — Caralita",
+  const summaryClean = params.shortSummary.replace(/\s+/g, " ").trim().slice(0, 240);
+  const lines = [
+    params.statusLabel === "rebote / no entregado"
+      ? "⚠️ Correo rebotado — Caralita"
+      : "📩 Registro de correo — Caralita",
     `• Remitente: ${params.fromEmail}`,
     `• Asunto: ${params.subject.slice(0, 140)}`,
     `• Estado: ${params.statusLabel}`,
-    `• Resumen: ${summaryClean}`,
-    `• Respuesta enviada: ${replyClean}`,
-  ].join("\n");
+  ];
+
+  if (params.bouncedRecipient) {
+    lines.push(`• Destinatario afectado: ${params.bouncedRecipient}`);
+  }
+  if (params.bounceReason) {
+    lines.push(`• Motivo: ${params.bounceReason.replace(/_/g, " ")}`);
+  }
+
+  lines.push(`• Acción sugerida: ${summaryClean}`);
+
+  if (params.replySent) {
+    lines.push(
+      `• Respuesta enviada: ${params.replySent.replace(/\s+/g, " ").trim().slice(0, 320)}`
+    );
+  } else if (params.statusLabel !== "rebote / no entregado") {
+    lines.push("• Respuesta enviada: Sin respuesta automática enviada (derivado a Administración).");
+  }
+
+  return lines.join("\n");
+}
+
+export async function mirrorTriageRecordToAdminWhatsApp(
+  record: EmailTriageRecord
+): Promise<{
+  ok: boolean;
+  delivered: boolean;
+  alreadySent: boolean;
+  admin_wa_status: "sent" | "failed";
+  admin_wa_error: string | null;
+}> {
+  const alreadyMirrored = await hasAdminWhatsAppBeenSent(record.message_id);
+  if (alreadyMirrored) {
+    return {
+      ok: true,
+      delivered: true,
+      alreadySent: true,
+      admin_wa_status: "sent",
+      admin_wa_error: null,
+    };
+  }
+
+  const isDerived =
+    record.status.startsWith("Pendiente Administración") ||
+    record.flow_type === "rebote_saldo_deudor";
+  const didReply = Boolean(record.replied_at);
+  const statusLabel = resolveAdminMirrorStatusLabel({
+    didReply,
+    flowType: record.flow_type,
+    isUrgent: false,
+    isDerived,
+  });
+  const mirrorText = buildAdminWhatsAppMirrorMessage({
+    fromEmail: record.from_email,
+    subject: record.subject,
+    statusLabel,
+    shortSummary: record.proposed_action,
+    replySent: didReply ? record.proposed_reply : null,
+    bouncedRecipient: record.bounced_recipient,
+    bounceReason: record.bounce_reason,
+  });
+  const adminTarget = process.env.ADMIN_WHATSAPP_NUMBER?.trim() || ADMIN_WHATSAPP_NUMBER;
+
+  try {
+    const waRes = await dispatchOutboundMessage({
+      to: adminTarget,
+      text: mirrorText,
+      session: "public",
+    });
+    if (waRes.delivered && waRes.transport !== "simulated") {
+      await markTriageAdminWhatsAppStatus(record.message_id, "sent", null);
+      return {
+        ok: true,
+        delivered: true,
+        alreadySent: false,
+        admin_wa_status: "sent",
+        admin_wa_error: null,
+      };
+    }
+
+    const cleanErr = sanitizeWhatsAppBridgeError(waRes.error);
+    console.warn("[EMAIL-TRIAGE MANUAL ADMIN WA MIRROR FAILED]:", {
+      messageId: record.message_id,
+      transport: waRes.transport,
+      error: waRes.error,
+    });
+    await markTriageAdminWhatsAppStatus(record.message_id, "failed", cleanErr);
+    return {
+      ok: false,
+      delivered: false,
+      alreadySent: false,
+      admin_wa_status: "failed",
+      admin_wa_error: cleanErr,
+    };
+  } catch (waErr) {
+    const cleanErr = sanitizeWhatsAppBridgeError(
+      waErr instanceof Error ? waErr.message : null
+    );
+    console.warn("[EMAIL-TRIAGE MANUAL ADMIN WA MIRROR ERROR]:", {
+      messageId: record.message_id,
+      error: waErr,
+    });
+    await markTriageAdminWhatsAppStatus(record.message_id, "failed", cleanErr).catch(() => {});
+    return {
+      ok: false,
+      delivered: false,
+      alreadySent: false,
+      admin_wa_status: "failed",
+      admin_wa_error: cleanErr,
+    };
+  }
 }
 
 export function sanitizeWhatsAppBridgeError(rawError?: string | null): string {
@@ -684,6 +794,8 @@ export async function runGuardedEmailSync(options?: {
                     statusLabel,
                     shortSummary: proposedAction,
                     replySent: didSendAutoReply ? proposedReply : null,
+                    bouncedRecipient,
+                    bounceReason,
                   });
                   const adminTarget =
                     process.env.ADMIN_WHATSAPP_NUMBER?.trim() || ADMIN_WHATSAPP_NUMBER;
