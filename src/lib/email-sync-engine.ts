@@ -3,22 +3,28 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { getGroqClient } from "@/lib/groq";
 import { sendEmail } from "@/lib/email-service";
+import { dispatchOutboundMessage } from "@/core/services/inbox-service";
 import {
   acquireSyncLock,
   getMaxAutoRepliesPerDay,
   getPersistentSyncState,
+  hasAdminWhatsAppBeenSent,
   hasMessageBeenReplied,
   incrementAutoRepliesToday,
   isMessageAlreadyProcessed,
   isWithinBusinessHours,
   markAdminLimitAlertSentToday,
+  markTriageAdminWhatsAppStatus,
   markTriageReplied,
   releaseSyncLock,
   upsertPaymentReceipt,
   upsertTriageRecord,
+  type AdminWhatsAppMirrorScope,
   type BounceReason,
   type TriageFlowType,
 } from "@/lib/email-payments-store";
+
+export const ADMIN_WHATSAPP_NUMBER = "+54 9 11 6689-6008";
 
 export const MAX_EMAILS_PER_RUN = 10;
 export const MAX_SMTP_SENDS_PER_RUN = 10;
@@ -51,6 +57,10 @@ export interface EmailSyncResult {
   auto_reply_enabled: boolean;
   move_classified_in_gmail: boolean;
   notify_per_interaction: boolean;
+  admin_wa_mirror_enabled: boolean;
+  admin_wa_mirror_scope: AdminWhatsAppMirrorScope;
+  admin_wa_sent: number;
+  admin_wa_failed: number;
   moved_in_gmail: number;
   auto_replies_sent: number;
   auto_replies_today: number;
@@ -94,6 +104,79 @@ function buildGmailThreadUrl(messageId: string, subject: string): string {
 function extractAmountHintCheap(text: string): string | null {
   const match = text.match(/(?:ARS|\$)\s?(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?)/i);
   return match ? match[0].trim() : null;
+}
+
+export function resolveAdminMirrorStatusLabel(params: {
+  didReply: boolean;
+  flowType: TriageFlowType;
+  isUrgent: boolean;
+  isDerived: boolean;
+}): "urgente" | "sin comprobante" | "derivado" | "respondido" {
+  if (params.isUrgent) return "urgente";
+  if (params.flowType === "respuesta_sin_comprobante") return "sin comprobante";
+  if (params.isDerived) return "derivado";
+  return "respondido";
+}
+
+export function shouldMirrorEmailToAdminWhatsApp(params: {
+  enabled: boolean;
+  scope: AdminWhatsAppMirrorScope;
+  didReply: boolean;
+  flowType: TriageFlowType;
+  isUrgent: boolean;
+  isDerived: boolean;
+}): boolean {
+  if (!params.enabled) return false;
+  const isImportantOrDerived =
+    params.isUrgent ||
+    params.flowType === "respuesta_sin_comprobante" ||
+    params.isDerived;
+  if (params.scope === "important_only") {
+    return isImportantOrDerived;
+  }
+  return params.didReply || isImportantOrDerived;
+}
+
+export function buildAdminWhatsAppMirrorMessage(params: {
+  fromEmail: string;
+  subject: string;
+  statusLabel: string;
+  shortSummary: string;
+  replySent: string | null;
+}): string {
+  const summaryClean = params.shortSummary.replace(/\s+/g, " ").trim().slice(0, 220);
+  const replyClean = params.replySent
+    ? params.replySent.replace(/\s+/g, " ").trim().slice(0, 320)
+    : "Sin respuesta automática enviada (derivado a Administración).";
+
+  return [
+    "📩 Registro de correo — Caralita",
+    `• Remitente: ${params.fromEmail}`,
+    `• Asunto: ${params.subject.slice(0, 140)}`,
+    `• Estado: ${params.statusLabel}`,
+    `• Resumen: ${summaryClean}`,
+    `• Respuesta enviada: ${replyClean}`,
+  ].join("\n");
+}
+
+export function sanitizeWhatsAppBridgeError(rawError?: string | null): string {
+  const text = (rawError || "").toLowerCase();
+  if (
+    !text ||
+    text.includes("simulado") ||
+    text.includes("edge_bridge") ||
+    text.includes("whatsapp_access_token") ||
+    text.includes("not connected") ||
+    text.includes("no conectad") ||
+    text.includes("session") ||
+    text.includes("qr")
+  ) {
+    return "Sin sesión activa de WhatsApp para enviar el aviso.";
+  }
+  if (text.includes("abort") || text.includes("timeout") || text.includes("econnrefused") || text.includes("fetch")) {
+    return "No se pudo conectar con WhatsApp en este momento (reintento pendiente).";
+  }
+  return "No se pudo entregar el aviso por WhatsApp (revisar conexión de WhatsApp).";
 }
 
 /**
@@ -227,6 +310,10 @@ export async function runGuardedEmailSync(options?: {
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
+      admin_wa_mirror_enabled: state.admin_wa_mirror_enabled,
+      admin_wa_mirror_scope: state.admin_wa_mirror_scope,
+      admin_wa_sent: 0,
+      admin_wa_failed: 0,
       moved_in_gmail: 0,
       auto_replies_sent: 0,
       auto_replies_today: autoRepliesToday,
@@ -258,6 +345,10 @@ export async function runGuardedEmailSync(options?: {
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
+      admin_wa_mirror_enabled: state.admin_wa_mirror_enabled,
+      admin_wa_mirror_scope: state.admin_wa_mirror_scope,
+      admin_wa_sent: 0,
+      admin_wa_failed: 0,
       moved_in_gmail: 0,
       auto_replies_sent: 0,
       auto_replies_today: autoRepliesToday,
@@ -285,6 +376,8 @@ export async function runGuardedEmailSync(options?: {
   let duplicates = 0;
   let remaining = 0;
   let movedInGmail = 0;
+  let adminWaSent = 0;
+  let adminWaFailed = 0;
   let highestUid = state.last_uid;
   let lastMessageId: string | null = state.last_message_id;
 
@@ -521,6 +614,7 @@ export async function runGuardedEmailSync(options?: {
 
             // Auto-respuesta acotada SOLO dentro de horario laboral (10-18 hs AR), ventana 3 días,
             // tope diario y máximo 10 envíos SMTP por corrida del cron
+            let didSendAutoReply = false;
             const isWithinWindow =
               Date.now() - new Date(receivedAt).getTime() <= windowDays * 24 * 60 * 60 * 1000;
             if (
@@ -548,6 +642,7 @@ export async function runGuardedEmailSync(options?: {
                     references: messageId,
                   });
                   await markTriageReplied(messageId);
+                  didSendAutoReply = true;
                   autoRepliesToday = await incrementAutoRepliesToday();
                   autoRepliesSentInRun++;
                   if (autoRepliesToday >= maxAutoRepliesPerDay) {
@@ -556,6 +651,71 @@ export async function runGuardedEmailSync(options?: {
                 } catch {
                   // Si falla SMTP, no frena el lote ni marca replied_at
                 }
+              }
+            }
+
+            // Reenvío/registro opcional al WhatsApp de Administración (+54 9 11 6689-6008)
+            // Idempotente por message_id y aislado: nunca rompe el email-sync si WhatsApp falla.
+            const isDerivedToAdmin =
+              triageStatus.startsWith("Pendiente Administración") ||
+              flowType === "rebote_saldo_deudor";
+            if (
+              shouldMirrorEmailToAdminWhatsApp({
+                enabled: state.admin_wa_mirror_enabled,
+                scope: state.admin_wa_mirror_scope,
+                didReply: didSendAutoReply,
+                flowType,
+                isUrgent: isUrgentMessage,
+                isDerived: isDerivedToAdmin,
+              })
+            ) {
+              try {
+                const alreadyMirrored = await hasAdminWhatsAppBeenSent(messageId);
+                if (!alreadyMirrored) {
+                  const statusLabel = resolveAdminMirrorStatusLabel({
+                    didReply: didSendAutoReply,
+                    flowType,
+                    isUrgent: isUrgentMessage,
+                    isDerived: isDerivedToAdmin,
+                  });
+                  const mirrorText = buildAdminWhatsAppMirrorMessage({
+                    fromEmail,
+                    subject,
+                    statusLabel,
+                    shortSummary: proposedAction,
+                    replySent: didSendAutoReply ? proposedReply : null,
+                  });
+                  const adminTarget =
+                    process.env.ADMIN_WHATSAPP_NUMBER?.trim() || ADMIN_WHATSAPP_NUMBER;
+                  const waRes = await dispatchOutboundMessage({
+                    to: adminTarget,
+                    text: mirrorText,
+                    session: "public",
+                  });
+                  if (waRes.delivered && waRes.transport !== "simulated") {
+                    await markTriageAdminWhatsAppStatus(messageId, "sent", null);
+                    adminWaSent++;
+                  } else {
+                    const cleanErr = sanitizeWhatsAppBridgeError(waRes.error);
+                    console.warn("[EMAIL-SYNC ADMIN WA MIRROR FAILED]:", {
+                      messageId,
+                      transport: waRes.transport,
+                      error: waRes.error,
+                    });
+                    await markTriageAdminWhatsAppStatus(messageId, "failed", cleanErr);
+                    adminWaFailed++;
+                  }
+                }
+              } catch (waErr) {
+                const cleanErr = sanitizeWhatsAppBridgeError(
+                  waErr instanceof Error ? waErr.message : null
+                );
+                console.warn("[EMAIL-SYNC ADMIN WA MIRROR ERROR]:", {
+                  messageId,
+                  error: waErr,
+                });
+                await markTriageAdminWhatsAppStatus(messageId, "failed", cleanErr).catch(() => {});
+                adminWaFailed++;
               }
             }
 
@@ -631,6 +791,10 @@ export async function runGuardedEmailSync(options?: {
       sync_window_from: syncWindowFrom,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
+      admin_wa_mirror_enabled: state.admin_wa_mirror_enabled,
+      admin_wa_mirror_scope: state.admin_wa_mirror_scope,
+      admin_wa_sent: adminWaSent,
+      admin_wa_failed: adminWaFailed,
       moved_in_gmail: movedInGmail,
       auto_replies_sent: autoRepliesSentInRun,
       auto_replies_today: autoRepliesToday,
@@ -663,6 +827,10 @@ export async function runGuardedEmailSync(options?: {
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
+      admin_wa_mirror_enabled: state.admin_wa_mirror_enabled,
+      admin_wa_mirror_scope: state.admin_wa_mirror_scope,
+      admin_wa_sent: adminWaSent,
+      admin_wa_failed: adminWaFailed,
       moved_in_gmail: movedInGmail,
       auto_replies_sent: autoRepliesSentInRun,
       auto_replies_today: autoRepliesToday,
@@ -687,6 +855,10 @@ export async function runGuardedEmailSync(options?: {
       auto_reply_enabled: state.auto_reply_enabled,
       move_classified_in_gmail: moveInGmail,
       notify_per_interaction: state.notify_per_interaction,
+      admin_wa_mirror_enabled: state.admin_wa_mirror_enabled,
+      admin_wa_mirror_scope: state.admin_wa_mirror_scope,
+      admin_wa_sent: adminWaSent,
+      admin_wa_failed: adminWaFailed,
       moved_in_gmail: movedInGmail,
       auto_replies_sent: autoRepliesSentInRun,
       auto_replies_today: autoRepliesToday,

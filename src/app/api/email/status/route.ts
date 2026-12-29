@@ -37,6 +37,8 @@ export async function GET(req: Request) {
     auto_reply_enabled: syncState.auto_reply_enabled,
     move_classified_in_gmail: syncState.move_classified_in_gmail,
     notify_per_interaction: syncState.notify_per_interaction,
+    admin_wa_mirror_enabled: syncState.admin_wa_mirror_enabled,
+    admin_wa_mirror_scope: syncState.admin_wa_mirror_scope,
     auto_replies_today: syncState.auto_replies_sent_today,
     max_auto_replies_per_day: syncState.max_auto_replies_per_day || getMaxAutoRepliesPerDay(),
     business_hours_only: syncState.business_hours_only,

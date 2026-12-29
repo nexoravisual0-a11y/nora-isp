@@ -5,6 +5,7 @@ import {
   getPersistentSyncState,
   isWithinBusinessHours,
   updatePersistentEmailSettings,
+  type AdminWhatsAppMirrorScope,
   type EmailSyncState,
 } from "@/lib/email-payments-store";
 
@@ -27,6 +28,8 @@ function serializeSettings(state: EmailSyncState) {
     auto_reply_enabled: state.auto_reply_enabled,
     move_classified_in_gmail: state.move_classified_in_gmail,
     notify_per_interaction: state.notify_per_interaction,
+    admin_wa_mirror_enabled: state.admin_wa_mirror_enabled,
+    admin_wa_mirror_scope: state.admin_wa_mirror_scope,
     max_auto_replies_per_day: state.max_auto_replies_per_day,
     auto_replies_sent_today: state.auto_replies_sent_today,
     business_hours_only: state.business_hours_only,
@@ -71,6 +74,8 @@ export async function PATCH(req: NextRequest) {
       auto_reply_enabled?: boolean;
       move_classified_in_gmail?: boolean;
       notify_per_interaction?: boolean;
+      admin_wa_mirror_enabled?: boolean;
+      admin_wa_mirror_scope?: AdminWhatsAppMirrorScope;
       max_auto_replies_per_day?: number;
       business_hours_only?: boolean;
       business_hour_start?: number;
@@ -89,6 +94,15 @@ export async function PATCH(req: NextRequest) {
     }
     if (typeof body?.notify_per_interaction === "boolean") {
       partial.notify_per_interaction = body.notify_per_interaction;
+    }
+    if (typeof body?.admin_wa_mirror_enabled === "boolean") {
+      partial.admin_wa_mirror_enabled = body.admin_wa_mirror_enabled;
+    }
+    if (
+      body?.admin_wa_mirror_scope === "important_only" ||
+      body?.admin_wa_mirror_scope === "all_replied"
+    ) {
+      partial.admin_wa_mirror_scope = body.admin_wa_mirror_scope;
     }
     if (
       typeof body?.max_auto_replies_per_day === "number" &&

@@ -77,6 +77,9 @@ interface TriageItem {
   bounced_recipient: string | null;
   bounce_reason: "buzon_lleno" | "direccion_invalida" | "rechazo_servidor" | "otro" | null;
   gmail_label: string | null;
+  admin_wa_status?: "sent" | "failed" | "pending" | null;
+  admin_wa_sent_at?: string | null;
+  admin_wa_error?: string | null;
   status: string;
 }
 
@@ -158,6 +161,11 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   const [togglingMoveGmail, setTogglingMoveGmail] = useState(false);
   const [notifyPerInteraction, setNotifyPerInteraction] = useState(false);
   const [togglingNotify, setTogglingNotify] = useState(false);
+  const [adminWaMirrorEnabled, setAdminWaMirrorEnabled] = useState(false);
+  const [adminWaMirrorScope, setAdminWaMirrorScope] = useState<"important_only" | "all_replied">(
+    "important_only"
+  );
+  const [updatingAdminWaMirror, setUpdatingAdminWaMirror] = useState(false);
   const [autoRepliesToday, setAutoRepliesToday] = useState(0);
   const [maxAutoRepliesPerDay, setMaxAutoRepliesPerDay] = useState(50);
   const [updatingMaxReplies, setUpdatingMaxReplies] = useState(false);
@@ -167,6 +175,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   const [withinBusinessHours, setWithinBusinessHours] = useState(true);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [syncWindowFrom, setSyncWindowFrom] = useState<string | null>(null);
+  const [renderNow] = useState<number>(() => Date.now());
 
   // Pagos recibidos state
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -247,6 +256,15 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
         if (typeof sData?.config?.notify_per_interaction === "boolean") {
           setNotifyPerInteraction(sData.config.notify_per_interaction);
         }
+        if (typeof sData?.config?.admin_wa_mirror_enabled === "boolean") {
+          setAdminWaMirrorEnabled(sData.config.admin_wa_mirror_enabled);
+        }
+        if (
+          sData?.config?.admin_wa_mirror_scope === "important_only" ||
+          sData?.config?.admin_wa_mirror_scope === "all_replied"
+        ) {
+          setAdminWaMirrorScope(sData.config.admin_wa_mirror_scope);
+        }
         if (typeof sData?.config?.auto_replies_today === "number") {
           setAutoRepliesToday(sData.config.auto_replies_today);
         }
@@ -305,10 +323,11 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      loadPayments();
-      loadInbox();
-    }
+    if (!isOpen) return;
+    queueMicrotask(() => {
+      void loadPayments();
+      void loadInbox();
+    });
   }, [isOpen, loadPayments, loadInbox]);
 
   const handleManualSync = async () => {
@@ -397,6 +416,87 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
       setError(err instanceof Error ? err.message : "Error actualizando configuración.");
     } finally {
       setTogglingNotify(false);
+    }
+  };
+
+  const handleToggleAdminWaMirror = async () => {
+    setUpdatingAdminWaMirror(true);
+    setError(null);
+    try {
+      const nextValue = !adminWaMirrorEnabled;
+      const res = await fetch("/api/email/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_wa_mirror_enabled: nextValue }),
+      });
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        settings?: {
+          admin_wa_mirror_enabled?: boolean;
+          admin_wa_mirror_scope?: "important_only" | "all_replied";
+        };
+      }>(res, "No pudimos actualizar el reenvío al WhatsApp de Administración.");
+      if (!data?.ok) {
+        throw new Error(
+          sanitizeOperatorError(
+            data?.error,
+            "No pudimos actualizar el reenvío al WhatsApp de Administración."
+          )
+        );
+      }
+      const saved = Boolean(data.settings?.admin_wa_mirror_enabled);
+      setAdminWaMirrorEnabled(saved);
+      showToast(
+        saved
+          ? "Registro automático al WhatsApp de Administración (+54 9 11 6689-6008) ACTIVADO."
+          : "Registro automático al WhatsApp de Administración DESACTIVADO."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error actualizando configuración.");
+    } finally {
+      setUpdatingAdminWaMirror(false);
+    }
+  };
+
+  const handleChangeAdminWaMirrorScope = async (
+    nextScope: "important_only" | "all_replied"
+  ) => {
+    setUpdatingAdminWaMirror(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/email/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_wa_mirror_scope: nextScope }),
+      });
+      const data = await parseSafeJsonResponse<{
+        ok?: boolean;
+        error?: string;
+        settings?: { admin_wa_mirror_scope?: "important_only" | "all_replied" };
+      }>(res, "No pudimos actualizar el alcance de los avisos por WhatsApp.");
+      if (!data?.ok) {
+        throw new Error(
+          sanitizeOperatorError(
+            data?.error,
+            "No pudimos actualizar el alcance de los avisos por WhatsApp."
+          )
+        );
+      }
+      const savedScope =
+        data.settings?.admin_wa_mirror_scope === "all_replied"
+          ? "all_replied"
+          : "important_only";
+      setAdminWaMirrorScope(savedScope);
+      showToast(
+        savedScope === "all_replied"
+          ? "Alcance actualizado: se enviarán todos los correos respondidos."
+          : "Alcance actualizado: solo urgentes, sin comprobante o derivados."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error actualizando alcance.");
+    } finally {
+      setUpdatingAdminWaMirror(false);
     }
   };
 
@@ -711,7 +811,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                 Solo correos no leídos desde{" "}
                 <strong>
                   {new Date(
-                    syncWindowFrom || Date.now() - 3 * 24 * 60 * 60 * 1000
+                    syncWindowFrom || renderNow - 3 * 24 * 60 * 60 * 1000
                   ).toLocaleDateString("es-AR", {
                     day: "2-digit",
                     month: "2-digit",
@@ -922,6 +1022,79 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
           );
         })()}
 
+        {/* Control de registro opcional en WhatsApp de Administración */}
+        {(() => {
+          const failedAdminWaCount = triageItems.filter(
+            (t) => t.admin_wa_status === "failed" || t.admin_wa_status === "pending"
+          ).length;
+          return (
+            <div className="px-5 py-2 border-b border-slate-800 bg-slate-900/80 flex items-center justify-between gap-3 flex-wrap text-xs">
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleToggleAdminWaMirror}
+                  disabled={updatingAdminWaMirror}
+                  aria-pressed={adminWaMirrorEnabled}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+                    adminWaMirrorEnabled
+                      ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-100 hover:bg-emerald-500/30"
+                      : "bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700"
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      adminWaMirrorEnabled ? "bg-emerald-400" : "bg-slate-400"
+                    }`}
+                  />
+                  <span>
+                    Enviar registro de respuestas de correo al WhatsApp de Administración:{" "}
+                    {adminWaMirrorEnabled ? "ON" : "OFF"}
+                  </span>
+                </button>
+
+                <div className="inline-flex items-center gap-2">
+                  <label htmlFor="noc-admin-wa-scope" className="text-slate-400 font-medium">
+                    Alcance:
+                  </label>
+                  <select
+                    id="noc-admin-wa-scope"
+                    value={adminWaMirrorScope}
+                    disabled={updatingAdminWaMirror}
+                    onChange={(e) =>
+                      void handleChangeAdminWaMirrorScope(
+                        e.target.value === "all_replied" ? "all_replied" : "important_only"
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs font-semibold text-white focus:outline-none focus:border-sky-400 cursor-pointer disabled:opacity-50"
+                  >
+                    <option value="important_only">
+                      Solo urgentes, sin comprobante o derivados
+                    </option>
+                    <option value="all_replied">Todos los respondidos</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                <span>Destino: +54 9 11 6689-6008</span>
+                {failedAdminWaCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("triage")}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold hover:bg-amber-500/30 transition cursor-pointer"
+                  >
+                    <AlertTriangle className="w-3 h-3" />
+                    {failedAdminWaCount}{" "}
+                    {failedAdminWaCount === 1
+                      ? "aviso WhatsApp pendiente/fallido"
+                      : "avisos WhatsApp pendientes/fallidos"}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Banner de tope diario alcanzado */}
         {autoRepliesToday >= maxAutoRepliesPerDay && (
           <div className="px-5 py-2 border-b border-rose-500/40 bg-rose-950/60 text-rose-100 text-xs flex items-center gap-2">
@@ -1119,7 +1292,7 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                   {payments.map((p) => {
                     const dueMs = new Date(p.commitment_due_at).getTime();
                     const urgent =
-                      p.status === "pendiente_compromiso" && dueMs - Date.now() <= 12 * 3600 * 1000;
+                      p.status === "pendiente_compromiso" && dueMs - renderNow <= 12 * 3600 * 1000;
                     return (
                       <div key={p.id} className="p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-800/40">
                         <div className="space-y-1 min-w-0">
@@ -1445,6 +1618,25 @@ export default function EmailInboxModal({ isOpen, onClose }: EmailInboxModalProp
                       <Copy className="w-3 h-3" />
                       Copiar para WhatsApp Admin (+54 9 11 6689-6008)
                     </button>
+                    {t.admin_wa_status === "sent" && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Avisado a WhatsApp Admin
+                      </span>
+                    )}
+                    {(t.admin_wa_status === "failed" || t.admin_wa_status === "pending") && (
+                      <span
+                        title={
+                          t.admin_wa_error ||
+                          "No se pudo enviar el aviso por WhatsApp (pendiente de revisión)."
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-semibold"
+                      >
+                        <AlertTriangle className="w-3 h-3" />
+                        WhatsApp Admin pendiente/fallido
+                        {t.admin_wa_error ? ` · ${t.admin_wa_error}` : ""}
+                      </span>
+                    )}
                   </div>
                   {t.proposed_reply && (
                     <div className="mt-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 whitespace-pre-wrap">

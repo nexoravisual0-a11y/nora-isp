@@ -18,6 +18,9 @@ export type BounceReason =
   | "rechazo_servidor"
   | "otro";
 
+export type AdminWhatsAppMirrorScope = "important_only" | "all_replied";
+export type AdminWhatsAppDeliveryStatus = "sent" | "failed" | "pending";
+
 export interface EmailPaymentRecord {
   id: number;
   message_id: string;
@@ -51,6 +54,9 @@ export interface EmailTriageRecord {
   bounce_reason: BounceReason | null;
   gmail_label: string | null;
   replied_at: string | null;
+  admin_wa_status: AdminWhatsAppDeliveryStatus | null;
+  admin_wa_sent_at: string | null;
+  admin_wa_error: string | null;
   status: string;
   retry_count: number;
   last_error: string | null;
@@ -65,6 +71,8 @@ export interface EmailSyncState {
   auto_reply_enabled: boolean;
   move_classified_in_gmail: boolean;
   notify_per_interaction: boolean;
+  admin_wa_mirror_enabled: boolean;
+  admin_wa_mirror_scope: AdminWhatsAppMirrorScope;
   max_auto_replies_per_day: number;
   auto_replies_sent_today: number;
   auto_replies_date: string | null;
@@ -91,6 +99,8 @@ const memorySyncState: EmailSyncState = {
   auto_reply_enabled: false,
   move_classified_in_gmail: false,
   notify_per_interaction: false,
+  admin_wa_mirror_enabled: false,
+  admin_wa_mirror_scope: "important_only",
   max_auto_replies_per_day: 50,
   auto_replies_sent_today: 0,
   auto_replies_date: null,
@@ -194,6 +204,8 @@ export async function ensureEmailTables(): Promise<void> {
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS email_sync_enabled BOOLEAN NOT NULL DEFAULT TRUE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS move_classified_in_gmail BOOLEAN NOT NULL DEFAULT FALSE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS notify_per_interaction BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS admin_wa_mirror_enabled BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS admin_wa_mirror_scope TEXT NOT NULL DEFAULT 'important_only'`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS max_auto_replies_per_day INTEGER NOT NULL DEFAULT 50`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS business_hours_only BOOLEAN NOT NULL DEFAULT TRUE`;
   await sql`ALTER TABLE carale_email_sync_state ADD COLUMN IF NOT EXISTS business_hour_start INTEGER NOT NULL DEFAULT 10`;
@@ -209,6 +221,9 @@ export async function ensureEmailTables(): Promise<void> {
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS bounce_reason TEXT`;
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS gmail_label TEXT`;
   await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS admin_wa_status TEXT`;
+  await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS admin_wa_sent_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE carale_email_triage ADD COLUMN IF NOT EXISTS admin_wa_error TEXT`;
   await sql`
     CREATE INDEX IF NOT EXISTS idx_carale_email_triage_received_at
     ON carale_email_triage (received_at DESC)
@@ -263,6 +278,7 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
   const rows = await sql`
     SELECT last_uid, last_message_id, sync_in_progress_until, email_sync_enabled,
            auto_reply_enabled, move_classified_in_gmail, notify_per_interaction,
+           admin_wa_mirror_enabled, admin_wa_mirror_scope,
            max_auto_replies_per_day, auto_replies_sent_today, auto_replies_date,
            business_hours_only, business_hour_start, business_hour_end,
            business_timezone, admin_limit_alert_sent_date,
@@ -282,6 +298,8 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
       auto_reply_enabled: process.env.AUTO_REPLY_ENABLED === "true",
       move_classified_in_gmail: process.env.MOVE_CLASSIFIED_IN_GMAIL === "true",
       notify_per_interaction: false,
+      admin_wa_mirror_enabled: false,
+      admin_wa_mirror_scope: "important_only",
       max_auto_replies_per_day: getMaxAutoRepliesPerDay(),
       auto_replies_sent_today: 0,
       auto_replies_date: today,
@@ -313,6 +331,9 @@ export async function getPersistentSyncState(): Promise<EmailSyncState> {
     auto_reply_enabled: Boolean(row.auto_reply_enabled),
     move_classified_in_gmail: Boolean(row.move_classified_in_gmail),
     notify_per_interaction: Boolean(row.notify_per_interaction),
+    admin_wa_mirror_enabled: Boolean(row.admin_wa_mirror_enabled),
+    admin_wa_mirror_scope:
+      row.admin_wa_mirror_scope === "all_replied" ? "all_replied" : "important_only",
     max_auto_replies_per_day:
       Number.isFinite(dbMaxReplies) && dbMaxReplies > 0
         ? Math.min(Math.max(Math.floor(dbMaxReplies), 10), 100)
@@ -355,6 +376,8 @@ export async function updatePersistentEmailSettings(partial: {
   auto_reply_enabled?: boolean;
   move_classified_in_gmail?: boolean;
   notify_per_interaction?: boolean;
+  admin_wa_mirror_enabled?: boolean;
+  admin_wa_mirror_scope?: AdminWhatsAppMirrorScope;
   max_auto_replies_per_day?: number;
   business_hours_only?: boolean;
   business_hour_start?: number;
@@ -373,6 +396,15 @@ export async function updatePersistentEmailSettings(partial: {
     }
     if (typeof partial.notify_per_interaction === "boolean") {
       memorySyncState.notify_per_interaction = partial.notify_per_interaction;
+    }
+    if (typeof partial.admin_wa_mirror_enabled === "boolean") {
+      memorySyncState.admin_wa_mirror_enabled = partial.admin_wa_mirror_enabled;
+    }
+    if (
+      partial.admin_wa_mirror_scope === "important_only" ||
+      partial.admin_wa_mirror_scope === "all_replied"
+    ) {
+      memorySyncState.admin_wa_mirror_scope = partial.admin_wa_mirror_scope;
     }
     if (typeof partial.business_hours_only === "boolean") {
       memorySyncState.business_hours_only = partial.business_hours_only;
@@ -417,6 +449,15 @@ export async function updatePersistentEmailSettings(partial: {
     typeof partial.notify_per_interaction === "boolean"
       ? partial.notify_per_interaction
       : current.notify_per_interaction;
+  const nextAdminWaMirrorEnabled =
+    typeof partial.admin_wa_mirror_enabled === "boolean"
+      ? partial.admin_wa_mirror_enabled
+      : current.admin_wa_mirror_enabled;
+  const nextAdminWaMirrorScope: AdminWhatsAppMirrorScope =
+    partial.admin_wa_mirror_scope === "all_replied" ||
+    partial.admin_wa_mirror_scope === "important_only"
+      ? partial.admin_wa_mirror_scope
+      : current.admin_wa_mirror_scope;
   const nextBusinessOnly =
     typeof partial.business_hours_only === "boolean"
       ? partial.business_hours_only
@@ -446,6 +487,8 @@ export async function updatePersistentEmailSettings(partial: {
         auto_reply_enabled = ${nextAutoReply},
         move_classified_in_gmail = ${nextMoveGmail},
         notify_per_interaction = ${nextNotify},
+        admin_wa_mirror_enabled = ${nextAdminWaMirrorEnabled},
+        admin_wa_mirror_scope = ${nextAdminWaMirrorScope},
         max_auto_replies_per_day = ${nextMaxReplies},
         business_hours_only = ${nextBusinessOnly},
         business_hour_start = ${nextStart},
@@ -523,6 +566,63 @@ export async function markTriageReplied(messageId: string): Promise<void> {
     SET replied_at = NOW(), updated_at = NOW()
     WHERE message_id = ${messageId}
   `;
+}
+
+export async function hasAdminWhatsAppBeenSent(messageId: string): Promise<boolean> {
+  if (isDemoMode) {
+    return memoryTriage.some(
+      (t) =>
+        t.message_id === messageId &&
+        (t.admin_wa_status === "sent" || Boolean(t.admin_wa_sent_at))
+    );
+  }
+  await ensureEmailTables();
+  const rows = await sql`
+    SELECT 1 FROM carale_email_triage
+    WHERE message_id = ${messageId}
+      AND (admin_wa_status = 'sent' OR admin_wa_sent_at IS NOT NULL)
+    LIMIT 1
+  `;
+  return rows.length > 0;
+}
+
+export async function markTriageAdminWhatsAppStatus(
+  messageId: string,
+  status: AdminWhatsAppDeliveryStatus,
+  error?: string | null
+): Promise<void> {
+  const cleanError = error ? String(error).slice(0, 280) : null;
+  if (isDemoMode) {
+    const rec = memoryTriage.find((t) => t.message_id === messageId);
+    if (rec) {
+      rec.admin_wa_status = status;
+      if (status === "sent") {
+        rec.admin_wa_sent_at = new Date().toISOString();
+      }
+      rec.admin_wa_error = cleanError;
+      rec.updated_at = new Date().toISOString();
+    }
+    return;
+  }
+  await ensureEmailTables();
+  if (status === "sent") {
+    await sql`
+      UPDATE carale_email_triage
+      SET admin_wa_status = 'sent',
+          admin_wa_sent_at = NOW(),
+          admin_wa_error = NULL,
+          updated_at = NOW()
+      WHERE message_id = ${messageId}
+    `;
+  } else {
+    await sql`
+      UPDATE carale_email_triage
+      SET admin_wa_status = ${status},
+          admin_wa_error = ${cleanError},
+          updated_at = NOW()
+      WHERE message_id = ${messageId}
+    `;
+  }
 }
 
 export async function setPersistentAutoReply(enabled: boolean): Promise<boolean> {
@@ -769,6 +869,9 @@ export async function upsertTriageRecord(input: {
       bounce_reason: input.bounce_reason ?? null,
       gmail_label: input.gmail_label ?? null,
       replied_at: idx >= 0 ? memoryTriage[idx].replied_at : null,
+      admin_wa_status: idx >= 0 ? memoryTriage[idx].admin_wa_status : null,
+      admin_wa_sent_at: idx >= 0 ? memoryTriage[idx].admin_wa_sent_at : null,
+      admin_wa_error: idx >= 0 ? memoryTriage[idx].admin_wa_error : null,
       status: input.status || "pendiente",
       retry_count: input.incrementRetry ? prevRetry + 1 : prevRetry,
       last_error: input.last_error ?? null,
@@ -963,6 +1066,14 @@ export async function listEmailTriage(limit = 30): Promise<EmailTriageRecord[]> 
     bounce_reason: r.bounce_reason ? (String(r.bounce_reason) as BounceReason) : null,
     gmail_label: r.gmail_label ? String(r.gmail_label) : null,
     replied_at: r.replied_at ? new Date(String(r.replied_at)).toISOString() : null,
+    admin_wa_status:
+      r.admin_wa_status === "sent" ||
+      r.admin_wa_status === "failed" ||
+      r.admin_wa_status === "pending"
+        ? r.admin_wa_status
+        : null,
+    admin_wa_sent_at: r.admin_wa_sent_at ? new Date(String(r.admin_wa_sent_at)).toISOString() : null,
+    admin_wa_error: r.admin_wa_error ? String(r.admin_wa_error) : null,
     status: String(r.status),
     retry_count: Number(r.retry_count || 0),
     last_error: r.last_error ? String(r.last_error) : null,
