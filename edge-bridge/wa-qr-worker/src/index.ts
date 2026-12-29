@@ -54,7 +54,7 @@ function loadLocalEnvFiles(): void {
 
 loadLocalEnvFiles();
 
-const WORKER_PORT = Number(process.env.WA_WORKER_PORT || 3030);
+const WORKER_PORT = Number(process.env.PORT || process.env.WA_WORKER_PORT || 3030);
 const NORA_CORE_URL = (process.env.NORA_CORE_URL || "http://localhost:3000").replace(/\/+$/, "");
 const NORA_CLOUD_URL = (process.env.NORA_CLOUD_URL || "https://www.carale.ar").replace(/\/+$/, "");
 const TENANT_TOKEN = (process.env.TENANT_TOKEN || "carale-dev-token").trim();
@@ -1034,6 +1034,25 @@ function createWorkerHttpServer(): http.Server {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(renderQrDashboardHtml());
       return;
+    }
+
+    if (req.method === "GET" && pathname === "/health") {
+      return sendJson(res, 200, {
+        ok: true,
+        service: "nora-edge-bridge-wa-qr-worker",
+        uptimeSeconds: Math.floor(process.uptime()),
+        sessions: {
+          public: {
+            status: sessions.public.status,
+            connected: sessions.public.connected,
+          },
+          tech: {
+            status: sessions.tech.status,
+            connected: sessions.tech.connected,
+          },
+        },
+        timestamp: new Date().toISOString(),
+      });
     }
 
     if (req.method === "GET" && pathname === "/status") {

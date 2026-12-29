@@ -121,7 +121,16 @@ export async function dispatchOutboundMessage(
 ): Promise<OutboundDispatchResult> {
   const session: WhatsAppSessionType = normalizeSession(params.session);
   const preferredTransport = (process.env.WHATSAPP_TRANSPORT || "auto").toLowerCase();
-  const bridgeUrl = process.env.EDGE_BRIDGE_WA_URL?.trim();
+  const rawBridgeUrl = (
+    process.env.EDGE_BRIDGE_WA_URL ||
+    process.env.WHATSAPP_BRIDGE_URL ||
+    ""
+  ).trim();
+  const isProd = process.env.NODE_ENV === "production";
+  const isLocalBridge = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(
+    rawBridgeUrl
+  );
+  const bridgeUrl = rawBridgeUrl && !(isProd && isLocalBridge) ? rawBridgeUrl : "";
   const bridgeSecret = process.env.EDGE_BRIDGE_SECRET?.trim();
   const metaToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
   const metaPhoneId = params.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || "me";

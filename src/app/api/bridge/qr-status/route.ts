@@ -200,13 +200,19 @@ export async function GET() {
   }
 
   // 3. Fallback directo al worker solo si no es localhost en producción
-  const configuredUrl = (process.env.EDGE_BRIDGE_WA_URL || "http://localhost:3030").replace(/\/+$/, "");
+  const configuredUrl = (
+    process.env.EDGE_BRIDGE_WA_URL ||
+    process.env.WHATSAPP_BRIDGE_URL ||
+    "http://localhost:3030"
+  )
+    .trim()
+    .replace(/\/+$/, "");
   const isProd = process.env.NODE_ENV === "production";
 
-  if (!(isProd && isLocalhostUrl(configuredUrl))) {
+  if (configuredUrl && !(isProd && isLocalhostUrl(configuredUrl))) {
     const bridgeSecret = process.env.EDGE_BRIDGE_SECRET?.trim();
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
 
     try {
       const res = await fetch(`${configuredUrl}/status`, {
