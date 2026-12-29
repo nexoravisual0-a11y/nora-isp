@@ -69,6 +69,17 @@ const PUBLIC_TRIGGER_KEYWORD =
     ? ""
     : RAW_PUBLIC_TRIGGER;
 const MAX_REPLIES_PER_MIN = Math.max(1, Number(process.env.WA_MAX_REPLIES_PER_MIN || 6));
+const DEBOUNCE_MS = Math.min(Math.max(Number(process.env.WA_DEBOUNCE_MS ?? 8000), 0), 30_000);
+const SENDER_COOLDOWN_SEC = Math.min(
+  Math.max(Number(process.env.WA_SENDER_COOLDOWN_SEC ?? 45), 0),
+  600
+);
+const SENDER_COOLDOWN_MS = SENDER_COOLDOWN_SEC * 1000;
+const FALLBACK_COOLDOWN_MS =
+  Math.max(
+    Number(process.env.WA_FALLBACK_COOLDOWN_SEC ?? Math.max(SENDER_COOLDOWN_SEC * 4, 180)),
+    SENDER_COOLDOWN_SEC
+  ) * 1000;
 const MIN_HUMAN_DELAY_MS = 2500;
 const MAX_HUMAN_DELAY_MS = 4500;
 const MIN_GAP_BETWEEN_SENDS_MS = 3000;
@@ -87,6 +98,82 @@ process.on("uncaughtException", (err) => {
 
 // Mapeo de dígitos -> JID original exacto (soporta tanto @s.whatsapp.net como @lid de WhatsApp moderno)
 const lastJidByPhone = new Map<string, string>();
+
+// Debounce por remitente: agrupa mensajes consecutivos antes de consultar al Core en un solo turno
+interface PendingSenderBatch {
+  session: SessionKey;
+  from: string;
+  remoteJid: string;
+  pushName: string | null;
+  texts: string[];
+  externalMessageId: string | null;
+  timer: ReturnType<typeof setTimeout>;
+}
+const pendingDebounceBySender = new Map<string, PendingSenderBatch>();
+
+// Cooldown por remitente y freno de repetición para fallbacks/intermitencias
+const lastReplyBySender = new Map<string, { at: number; isFallback: boolean }>();
+
+function getSenderKey(session: SessionKey, from: string): string {
+  const digits = from.replace(/\D/g, "");
+  return `${session}:${digits || from}`;
+}
+
+function isFallbackOrIntermittencyReply(text: string): boolean {
+  return /(intermitencia|no pude procesar|no puedo completar|intenta(?:r)? nuevamente|derivamos|requiere asesor|en este momento no puedo)/i.test(
+    text
+  );
+}
+
+function canReplyToSender(
+  senderKey: string,
+  isFallback: boolean
+): { allowed: boolean; reason?: string } {
+  const prev = lastReplyBySender.get(senderKey);
+  if (!prev) return { allowed: true };
+  const elapsed = Date.now() - prev.at;
+  if (isFallback && prev.isFallback && elapsed < FALLBACK_COOLDOWN_MS) {
+    return {
+      allowed: false,
+      reason: `freno anti-repetición de aviso (${Math.ceil((FALLBACK_COOLDOWN_MS - elapsed) / 1000)}s restantes)`,
+    };
+  }
+  if (SENDER_COOLDOWN_MS > 0 && elapsed < SENDER_COOLDOWN_MS) {
+    return {
+      allowed: false,
+      reason: `cooldown por remitente (${Math.ceil((SENDER_COOLDOWN_MS - elapsed) / 1000)}s restantes)`,
+    };
+  }
+  return { allowed: true };
+}
+
+function recordSenderReply(senderKey: string, isFallback: boolean): void {
+  lastReplyBySender.set(senderKey, { at: Date.now(), isFallback });
+  if (lastReplyBySender.size > 1000) {
+    const first = lastReplyBySender.keys().next().value;
+    if (first) lastReplyBySender.delete(first);
+  }
+}
+
+function formatSingleBubbleReply(raw: string): string {
+  return raw
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function buildCleanEscalationMessage(): string {
+  return [
+    "Hola, soy Caralita de CARALE Comunicaciones. En este momento no puedo completar tu consulta de forma automática, pero ya dejé tu caso listo para un asesor.",
+    "",
+    "Para agilizar la atención, respondé con el número de opción:",
+    "1) Problemas de conexión o corte de servicio",
+    "2) Pagos, facturación o envío de comprobante",
+    "3) Otra consulta comercial o administrativa",
+    "",
+    "¿Cuál opción corresponde a tu consulta y cuál es tu nombre o número de cliente?",
+  ].join("\n");
+}
 
 // Control anti-ráfaga: registra timestamps de envíos recientes y serializa entregas salientes
 const recentOutboundTimestamps: number[] = [];
@@ -360,15 +447,30 @@ async function forwardInboundToNoraCore(params: {
       }
 
       if (replyText && !botSuppressed && !alreadyDelivered) {
+        const senderKey = getSenderKey(params.session, params.from);
+        const singleBubbleText = formatSingleBubbleReply(replyText);
+        const isFallback = isFallbackOrIntermittencyReply(singleBubbleText);
+        const gate = canReplyToSender(senderKey, isFallback);
+
+        if (!gate.allowed) {
+          console.log(
+            `⏳ [WA-WORKER:${params.session}] Respuesta omitida para ${params.from} por ${gate.reason}.`
+          );
+          return;
+        }
+
         const targetSession = sessions[params.session];
         if (targetSession.connected && targetSession.socket) {
           await enqueueHumanizedSend(async () => {
             if (!targetSession.connected || !targetSession.socket) return;
             try {
-              const sent = await targetSession.socket.sendMessage(params.remoteJid, { text: replyText });
+              const sent = await targetSession.socket.sendMessage(params.remoteJid, {
+                text: singleBubbleText,
+              });
               rememberBotSentId(sent?.key?.id);
+              recordSenderReply(senderKey, isFallback);
               console.log(
-                `📤 [WA-WORKER:${params.session}] Respuesta directa entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
+                `📤 [WA-WORKER:${params.session}] Respuesta consolidada entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
               );
             } catch (sendErr) {
               console.error(
@@ -383,9 +485,43 @@ async function forwardInboundToNoraCore(params: {
     } catch (err) {
       clearTimeout(timeoutId);
       console.error(
-        `[WA-WORKER:${params.session}] No se pudo contactar a ${targetUrl}:`,
+        `[WA-WORKER:${params.session}] No se pudo contactar al servicio de atención:`,
         err instanceof Error ? err.message : String(err)
       );
+    }
+  }
+
+  // Derivación limpia ante falla total del Core: un único mensaje con opciones 1/2/3 y freno anti-repetición
+  if (params.session === "public") {
+    const senderKey = getSenderKey(params.session, params.from);
+    const gate = canReplyToSender(senderKey, true);
+    if (!gate.allowed) {
+      console.log(
+        `⏳ [WA-WORKER:public] Aviso de derivación omitido para ${params.from} por ${gate.reason}.`
+      );
+      return;
+    }
+    const targetSession = sessions[params.session];
+    if (targetSession.connected && targetSession.socket) {
+      const escalationText = buildCleanEscalationMessage();
+      await enqueueHumanizedSend(async () => {
+        if (!targetSession.connected || !targetSession.socket) return;
+        try {
+          const sent = await targetSession.socket.sendMessage(params.remoteJid, {
+            text: escalationText,
+          });
+          rememberBotSentId(sent?.key?.id);
+          recordSenderReply(senderKey, true);
+          console.log(
+            `📤 [WA-WORKER:public] Derivación única entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
+          );
+        } catch (sendErr) {
+          console.error(
+            `[WA-WORKER:public] Error entregando derivación a ${params.remoteJid}:`,
+            sendErr instanceof Error ? sendErr.message : String(sendErr)
+          );
+        }
+      });
     }
   }
 }
@@ -603,19 +739,79 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} [in=${remoteJid} -> reply=${replyJid}] (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`
         );
 
-        // Mostrar indicador "escribiendo..." al cliente mientras Caralita/Nora genera respuesta
-        sock.sendPresenceUpdate("composing", replyJid).catch(() => {});
+        const dispatchTurn = async (turn: {
+          from: string;
+          remoteJid: string;
+          pushName: string | null;
+          text: string;
+          externalMessageId: string | null;
+        }) => {
+          sock.sendPresenceUpdate("composing", turn.remoteJid).catch(() => {});
+          await forwardInboundToNoraCore({
+            session: sessionKey,
+            from: turn.from,
+            remoteJid: turn.remoteJid,
+            pushName: turn.pushName,
+            text: turn.text,
+            externalMessageId: turn.externalMessageId,
+          });
+          sock.sendPresenceUpdate("paused", turn.remoteJid).catch(() => {});
+        };
 
-        await forwardInboundToNoraCore({
-          session: sessionKey,
-          from,
-          remoteJid: replyJid,
-          pushName,
-          text,
-          externalMessageId,
-        });
+        if (DEBOUNCE_MS <= 0) {
+          await dispatchTurn({
+            from,
+            remoteJid: replyJid,
+            pushName,
+            text,
+            externalMessageId,
+          });
+          continue;
+        }
 
-        sock.sendPresenceUpdate("paused", replyJid).catch(() => {});
+        const senderKey = getSenderKey(sessionKey, from);
+        const existingBatch = pendingDebounceBySender.get(senderKey);
+        if (existingBatch) {
+          clearTimeout(existingBatch.timer);
+          if (existingBatch.texts[existingBatch.texts.length - 1] !== text) {
+            existingBatch.texts.push(text);
+          }
+          existingBatch.remoteJid = replyJid;
+          existingBatch.pushName = pushName || existingBatch.pushName;
+          existingBatch.externalMessageId = externalMessageId || existingBatch.externalMessageId;
+          existingBatch.timer = setTimeout(() => {
+            pendingDebounceBySender.delete(senderKey);
+            const consolidatedText = existingBatch.texts.join("\n").trim();
+            void dispatchTurn({
+              from: existingBatch.from,
+              remoteJid: existingBatch.remoteJid,
+              pushName: existingBatch.pushName,
+              text: consolidatedText,
+              externalMessageId: existingBatch.externalMessageId,
+            });
+          }, DEBOUNCE_MS);
+        } else {
+          const batch: PendingSenderBatch = {
+            session: sessionKey,
+            from,
+            remoteJid: replyJid,
+            pushName,
+            texts: [text],
+            externalMessageId,
+            timer: setTimeout(() => {
+              pendingDebounceBySender.delete(senderKey);
+              const consolidatedText = batch.texts.join("\n").trim();
+              void dispatchTurn({
+                from: batch.from,
+                remoteJid: batch.remoteJid,
+                pushName: batch.pushName,
+                text: consolidatedText,
+                externalMessageId: batch.externalMessageId,
+              });
+            }, DEBOUNCE_MS),
+          };
+          pendingDebounceBySender.set(senderKey, batch);
+        }
       }
     });
   } catch (err) {
