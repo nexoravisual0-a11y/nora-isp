@@ -84,7 +84,20 @@ const INTERNAL_NOTE_PATTERNS = [
 ];
 
 const PUBLIC_SAFE_HEADER_PATTERNS = [
-  /horario|atenci[oó]n|plan|precio|tarifa|velocidad|promoci[oó]n|promo|cobertura|servicio|barrio|zona|direcci[oó]n|calle|edificio|torre|usuario|c[oó]digo|alias|sucursal|canal/i,
+  /horario|atenci[oó]n|aviso|regla|plan|precio|tarifa|velocidad|promoci[oó]n|promo|cobertura|servicio|barrio|zona|direcci[oó]n|calle|edificio|torre|lote|manzana|\bmz\b|\bmza\b|usuario|c[oó]digo|alias|sucursal|canal/i,
+];
+
+const SENSITIVE_INTERNAL_ONLY_PATTERNS = [
+  /suele\s+quejarse/i,
+  /quej[ao]/i,
+  /habla\s+directo/i,
+  /directo\s+con/i,
+  /\bpulpo\b/i,
+  /no\s+llamar/i,
+  /complicad[oa]/i,
+  /enojad[oa]/i,
+  /interno|privado|confidencial/i,
+  /\bdni\b|\bcuit\b|\bcuil\b|clave|contrase[ñn]a|\bpin\b/i,
 ];
 
 const INTERNAL_HEADER_PATTERNS = [
@@ -293,19 +306,44 @@ function isLikelyHeaderRow(cells: ExtractedCell[]): boolean {
   const nonEmpty = cells.filter((c) => c.text.length > 0);
   if (nonEmpty.length < 2) return false;
   const headerKeywords =
-    /torre|edificio|sitio|nodo|usuario|c[oó]digo|nombre|admin|contacto|tel[eé]fono|cel|direcci[oó]n|calle|nota|observaci[oó]n|horario|plan|zona|barrio|encargad|mail|correo|estado/i;
+    /torre|edificio|lote|manzana|\bmz\b|\bmza\b|sitio|nodo|usuario|c[oó]digo|nombre|admin|contacto|tel[eé]fono|\btel\b|cel|direcci[oó]n|calle|nota|observaci[oó]n|horario|aviso|plan|zona|barrio|encargad|mail|correo|estado/i;
   const matches = nonEmpty.filter((c) => headerKeywords.test(c.text)).length;
   const mostlyShortText = nonEmpty.every((c) => c.text.length <= 45 && !PHONE_REGEX.test(c.text));
   return matches >= 1 && mostlyShortText;
 }
 
 /**
- * Genera alias automáticos para códigos de torres como USUARIO = DKT01..DKT11 (Torres del Doke)
- * manteniendo compatibilidad con planillas que usan TORRE 1..TORRE 11.
+ * Infiere un rótulo semántico por contenido cuando la planilla no trae encabezado claro.
  */
-export function extractTowerAliases(fields: Record<string, string>, entityName: string): string[] {
+function inferFieldLabelFromContent(text: string, fallback: string): string {
+  if (/\bDKT\s*0?\d{1,2}\b/i.test(text)) return "Usuario";
+  if (/\b(torre|edificio)\s*[a-z0-9]/i.test(text)) return "Torre / Edificio";
+  if (/\b(manzana|mz|mza)\s*[a-z0-9]/i.test(text)) return "Manzana";
+  if (/\blote\s*[a-z0-9]/i.test(text)) return "Lote";
+  if (/\b(\d{1,2}\s*(?:a|-|hs|:\d{2})|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado)\b/i.test(text)) return "Horario";
+  if (PHONE_REGEX.test(text)) return "Teléfono";
+  return fallback;
+}
+
+/**
+ * Genera alias cruzados automáticos para códigos de torres (DKT01..DKT11),
+ * TORRE 1..N, MANZANA/LOTE y EDIFICIO.
+ */
+export function extractEntityAliases(fields: Record<string, string>, entityName: string): string[] {
   const aliases = new Set<string>();
   const candidates = [entityName, ...Object.values(fields)].filter(Boolean);
+
+  let detectedManzana: string | null = null;
+  let detectedLote: string | null = null;
+
+  for (const [k, v] of Object.entries(fields)) {
+    if (/manzana|\bmz\b|\bmza\b/i.test(k) && v) {
+      detectedManzana = v.replace(/^(manzana|mz\.?|mza\.?)\s*/i, "").trim();
+    }
+    if (/lote/i.test(k) && v) {
+      detectedLote = v.replace(/^lote\s*/i, "").trim();
+    }
+  }
 
   for (const raw of candidates) {
     const dktMatch = raw.match(/\bDKT\s*0?(\d{1,2})\b/i);
@@ -333,10 +371,28 @@ export function extractTowerAliases(fields: Record<string, string>, entityName: 
         }
       }
     }
+
+    const mzInline = raw.match(/\b(?:manzana|mz\.?|mza\.?)\s*([a-z0-9]+)\b/i);
+    if (mzInline && !detectedManzana) detectedManzana = mzInline[1];
+    const loteInline = raw.match(/\blote\s*([a-z0-9]+)\b/i);
+    if (loteInline && !detectedLote) detectedLote = loteInline[1];
+  }
+
+  if (detectedManzana && detectedLote) {
+    aliases.add(`Manzana ${detectedManzana} Lote ${detectedLote}`);
+    aliases.add(`Mz ${detectedManzana} Lote ${detectedLote}`);
+    aliases.add(`Lote ${detectedLote} Manzana ${detectedManzana}`);
+  } else if (detectedManzana) {
+    aliases.add(`Manzana ${detectedManzana}`);
+    aliases.add(`Mz ${detectedManzana}`);
+  } else if (detectedLote) {
+    aliases.add(`Lote ${detectedLote}`);
   }
 
   return Array.from(aliases);
 }
+
+export const extractTowerAliases = extractEntityAliases;
 
 function extractPhonesAndRemainder(text: string): { phones: string[]; remainder: string; wasMixed: boolean } {
   const matches = text.match(PHONE_REGEX);
@@ -449,7 +505,7 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
         continue;
       }
 
-      const fieldLabel = headerName || `Columna ${cell.colLetter}`;
+      const fieldLabel = headerName || inferFieldLabelFromContent(cell.text, `Columna ${cell.colLetter}`);
       fields[fieldLabel] = cell.text;
 
       // Detectar teléfonos y nombres mezclados en una misma celda
@@ -470,8 +526,9 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
       }
 
       // Separar visibilidad pública vs interna
-      const hasSensitiveNote = INTERNAL_NOTE_PATTERNS.some((re) => re.test(cell.text));
+      const hasSensitiveNote = SENSITIVE_INTERNAL_ONLY_PATTERNS.some((re) => re.test(cell.text));
       const hasEmail = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(cell.text);
+      const isHorarioOrAvisoCol = /horario|aviso/i.test(fieldLabel);
 
       if (isContactCol && !hasSensitiveNote && !hasEmail) {
         // El nombre del administrador/contacto (sin teléfono privado) es accionable para Caralita
@@ -479,14 +536,15 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
         if (cleanContactName && cleanContactName.length >= 2) {
           publicLines.push(`${fieldLabel}: ${cleanContactName}`);
         }
-        // El valor completo (incluyendo teléfono si vino mezclado) queda en interno
         internalLines.push(`${fieldLabel}: ${cell.text}`);
+      } else if (isHorarioOrAvisoCol && !hasSensitiveNote && foundPhones.length === 0 && !hasEmail) {
+        // Horarios y avisos operativos no sensibles son útiles para Caralita
+        publicLines.push(`${fieldLabel}: ${cell.text}`);
       } else if (isInternalText(fieldLabel, cell.text)) {
         internalLines.push(`${fieldLabel}: ${cell.text}`);
-      } else if (isPublicSafeHeader(fieldLabel)) {
+      } else if (isPublicSafeHeader(fieldLabel) && !hasSensitiveNote) {
         publicLines.push(`${fieldLabel}: ${cell.text}`);
       } else {
-        // Por defecto, si no es claramente público, ser conservador
         internalLines.push(`${fieldLabel}: ${cell.text}`);
       }
     }
@@ -502,25 +560,42 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
       }
     }
 
-    // Determinar nombre principal de la entidad (primera columna con texto o campo tipo Torre/Edificio/Usuario/Nombre)
-    const primaryKey = Object.keys(fields).find((k) => /torre|edificio|sitio|nodo|usuario|c[oó]digo|nombre|sucursal|zona/i.test(k));
+    // Determinar nombre principal de la entidad (Torre/Edificio/Usuario/Manzana/Lote/Nombre)
+    const primaryKey = Object.keys(fields).find((k) =>
+      /torre|edificio|sitio|nodo|usuario|c[oó]digo|manzana|lote|nombre|sucursal|zona/i.test(k)
+    );
     const entityName =
       (primaryKey ? fields[primaryKey] : undefined) ||
       nonEmptyCells[0]?.text ||
       `Registro fila ${row.rowNumber}`;
 
-    const aliases = extractTowerAliases(fields, entityName);
+    const aliases = extractEntityAliases(fields, entityName);
 
-    // Detectar faltantes útiles si la hoja parece de contactos/torres
-    const hasContactHeader = Array.from(headerMap.values()).some((h) => /tel|cel|contacto|admin/i.test(h));
+    // Detectar faltantes puntuales para cierre guiado en Caralita
+    const headerValues = Array.from(headerMap.values());
+    const hasContactHeader = headerValues.some((h) => /tel|cel|contacto|admin/i.test(h));
+    const hasHorarioHeader = headerValues.some((h) => /horario/i.test(h));
+    const missingFields: string[] = [];
+
+    if (hasContactHeader && contacts.length === 0) {
+      missingFields.push("administrador");
+    }
     if (hasContactHeader && phones.length === 0) {
+      missingFields.push("teléfono");
       warnings.push(`Fila ${row.rowNumber} (${entityName}): falta teléfono de contacto.`);
+    }
+    if (hasHorarioHeader && !Object.keys(fields).some((k) => /horario/i.test(k))) {
+      missingFields.push("horario");
+      warnings.push(`Fila ${row.rowNumber} (${entityName}): falta horario.`);
     }
     if (headerRowIdx >= 0 && Object.keys(fields).length < Math.min(headerMap.size, 2)) {
       warnings.push(`Fila ${row.rowNumber} (${entityName}): fila incompleta (solo ${Object.keys(fields).length} campo con datos).`);
       if (publicLines.length > 0 && contacts.length === 0) {
         publicLines.push("Estado de datos: sin administrador ni contacto registrado aún.");
       }
+    }
+    if (missingFields.length > 0 && publicLines.length > 0) {
+      publicLines.push(`Faltante a completar: ${missingFields.join(", ")}.`);
     }
 
     const visibility: DocVisibility =

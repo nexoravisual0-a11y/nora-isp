@@ -135,12 +135,46 @@ async function runTests() {
   assert.ok(dktDraft.internalContent.includes("PULPO"));
   assert.ok(dktDraft.internalContent.includes("Suele quejarse"));
 
-  // 4. Regla explícita en el prompt público de Caralita
+  // 4. Fixture genérico con MANZANA, LOTE, EDIFICIO, ADMIN, TEL, HORARIO, AVISO (sin formato fijo)
+  const wbGeneric = new ExcelJS.Workbook();
+  const wsGen = wbGeneric.addWorksheet("Barrios");
+  wsGen.getRow(1).values = ["Manzana", "Lote", "Edificio", "Admin", "Tel", "Horario", "Aviso"];
+  wsGen.getRow(2).values = [
+    "4",
+    "12",
+    "Edificio Sur",
+    "Ana Pérez",
+    "11-3344-5566",
+    "", // horario faltante
+    "Avisar 24hs antes",
+  ];
+  wsGen.getRow(3).values = [
+    "5",
+    "3",
+    "Edificio Norte",
+    "Luis Paz",
+    "11-7788-9900",
+    "Lunes a Viernes 9 a 17hs",
+    "Suele quejarse por ruidos",
+  ];
+  const genBuffer = Buffer.from(await wbGeneric.xlsx.writeBuffer());
+  const genDraft = await parseSpreadsheetBuffer(genBuffer, "barrios-generico.xlsx");
+  assert.equal(genDraft.entities.length, 2);
+  assert.ok(genDraft.entities[0].aliases.includes("Manzana 4 Lote 12"));
+  assert.ok(genDraft.publicContent.includes("Faltante a completar: horario"));
+  assert.ok(genDraft.publicContent.includes("Avisar 24hs antes"));
+  assert.ok(genDraft.publicContent.includes("Lunes a Viernes 9 a 17hs"));
+  assert.ok(!genDraft.publicContent.includes("11-3344-5566"));
+  assert.ok(!genDraft.publicContent.includes("Suele quejarse"));
+  assert.ok(genDraft.internalContent.includes("Suele quejarse"));
+
+  // 5. Regla explícita en el prompt público de Caralita (incluyendo cierre guiado de faltantes)
   assert.match(CARALITA_PUBLIC_PROMPT, /USO PRIORITARIO DE LA BASE DE CONOCIMIENTO ACTIVA/i);
   assert.match(CARALITA_PUBLIC_PROMPT, /DKT01\.\.DKT11/i);
+  assert.match(CARALITA_PUBLIC_PROMPT, /una sola pregunta concreta/i);
   assert.match(CARALITA_PUBLIC_PROMPT, /NO apliques el guion gen[eé]rico de derivaci[oó]n administrativa/i);
 
-  console.log("OK — Todas las pruebas (legacy + DKT01/DKT02/DKT08/DKT10 + prompt público) pasaron correctamente.");
+  console.log("OK — Todas las pruebas (legacy + DKT + genérico Manzana/Lote + prompt público) pasaron correctamente.");
   console.log("Resumen DKT:", dktDraft.reconciliation.headline);
 }
 
