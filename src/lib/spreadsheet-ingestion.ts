@@ -18,6 +18,7 @@ export interface NormalizedEntityDraft {
   sheetName: string;
   rowNumber: number;
   entityName: string;
+  aliases: string[];
   fields: Record<string, string>;
   contacts: string[];
   phones: string[];
@@ -83,7 +84,7 @@ const INTERNAL_NOTE_PATTERNS = [
 ];
 
 const PUBLIC_SAFE_HEADER_PATTERNS = [
-  /horario|atenci[oó]n|plan|precio|tarifa|velocidad|promoci[oó]n|promo|cobertura|servicio|barrio|zona|direcci[oó]n|calle|edificio|torre|sucursal|canal/i,
+  /horario|atenci[oó]n|plan|precio|tarifa|velocidad|promoci[oó]n|promo|cobertura|servicio|barrio|zona|direcci[oó]n|calle|edificio|torre|usuario|c[oó]digo|alias|sucursal|canal/i,
 ];
 
 const INTERNAL_HEADER_PATTERNS = [
@@ -292,10 +293,49 @@ function isLikelyHeaderRow(cells: ExtractedCell[]): boolean {
   const nonEmpty = cells.filter((c) => c.text.length > 0);
   if (nonEmpty.length < 2) return false;
   const headerKeywords =
-    /torre|edificio|sitio|nodo|nombre|admin|contacto|tel[eé]fono|cel|direcci[oó]n|calle|nota|observaci[oó]n|horario|plan|zona|barrio|encargad|mail|correo|estado/i;
+    /torre|edificio|sitio|nodo|usuario|c[oó]digo|nombre|admin|contacto|tel[eé]fono|cel|direcci[oó]n|calle|nota|observaci[oó]n|horario|plan|zona|barrio|encargad|mail|correo|estado/i;
   const matches = nonEmpty.filter((c) => headerKeywords.test(c.text)).length;
   const mostlyShortText = nonEmpty.every((c) => c.text.length <= 45 && !PHONE_REGEX.test(c.text));
   return matches >= 1 && mostlyShortText;
+}
+
+/**
+ * Genera alias automáticos para códigos de torres como USUARIO = DKT01..DKT11 (Torres del Doke)
+ * manteniendo compatibilidad con planillas que usan TORRE 1..TORRE 11.
+ */
+export function extractTowerAliases(fields: Record<string, string>, entityName: string): string[] {
+  const aliases = new Set<string>();
+  const candidates = [entityName, ...Object.values(fields)].filter(Boolean);
+
+  for (const raw of candidates) {
+    const dktMatch = raw.match(/\bDKT\s*0?(\d{1,2})\b/i);
+    if (dktMatch) {
+      const num = parseInt(dktMatch[1], 10);
+      if (num >= 1 && num <= 99) {
+        const padded = String(num).padStart(2, "0");
+        aliases.add(`DKT${padded}`);
+        aliases.add(`Torre ${num}`);
+        if (num < 10) aliases.add(`Torre ${padded}`);
+        aliases.add(`Torres del Doke Torre ${num}`);
+      }
+    }
+
+    const torreMatch = raw.match(/\bTORRE\s*0?(\d{1,2})\b/i);
+    if (torreMatch) {
+      const num = parseInt(torreMatch[1], 10);
+      if (num >= 1 && num <= 99) {
+        const padded = String(num).padStart(2, "0");
+        aliases.add(`Torre ${num}`);
+        if (num < 10) aliases.add(`Torre ${padded}`);
+        if (/doke/i.test(raw)) {
+          aliases.add(`DKT${padded}`);
+          aliases.add(`Torres del Doke Torre ${num}`);
+        }
+      }
+    }
+  }
+
+  return Array.from(aliases);
 }
 
 function extractPhonesAndRemainder(text: string): { phones: string[]; remainder: string; wasMixed: boolean } {
@@ -462,12 +502,14 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
       }
     }
 
-    // Determinar nombre principal de la entidad (primera columna con texto o campo tipo Torre/Edificio/Nombre)
-    const primaryKey = Object.keys(fields).find((k) => /torre|edificio|sitio|nodo|nombre|sucursal|zona/i.test(k));
+    // Determinar nombre principal de la entidad (primera columna con texto o campo tipo Torre/Edificio/Usuario/Nombre)
+    const primaryKey = Object.keys(fields).find((k) => /torre|edificio|sitio|nodo|usuario|c[oó]digo|nombre|sucursal|zona/i.test(k));
     const entityName =
       (primaryKey ? fields[primaryKey] : undefined) ||
       nonEmptyCells[0]?.text ||
       `Registro fila ${row.rowNumber}`;
+
+    const aliases = extractTowerAliases(fields, entityName);
 
     // Detectar faltantes útiles si la hoja parece de contactos/torres
     const hasContactHeader = Array.from(headerMap.values()).some((h) => /tel|cel|contacto|admin/i.test(h));
@@ -492,6 +534,7 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
       sheetName: sheet.sheetName,
       rowNumber: row.rowNumber,
       entityName,
+      aliases,
       fields,
       contacts: Array.from(new Set(contacts)),
       phones: Array.from(new Set(phones)),
@@ -519,6 +562,9 @@ function buildPublicMarkdown(title: string, entities: NormalizedEntityDraft[]): 
   const lines: string[] = [`# ${title} (Información habilitada para atención al público)`];
   for (const entity of publicEntities) {
     lines.push(`\n## ${entity.entityName}`);
+    if (entity.aliases.length > 0) {
+      lines.push(`- Alias / códigos: ${entity.aliases.join(", ")}`);
+    }
     for (const pl of entity.publicLines) {
       lines.push(`- ${pl}`);
     }
@@ -540,6 +586,9 @@ function buildInternalMarkdown(title: string, entities: NormalizedEntityDraft[])
     }
     const headerSuffix = badges.length > 0 ? ` [${badges.join(" · ")}]` : "";
     lines.push(`\n## ${entity.entityName}${headerSuffix}`);
+    if (entity.aliases.length > 0) {
+      lines.push(`- Alias / códigos: ${entity.aliases.join(", ")}`);
+    }
     if (entity.contacts.length > 0) {
       lines.push(`- Contacto(s): ${entity.contacts.join(", ")}`);
     }
