@@ -35,20 +35,73 @@ export function isConfidentialityProbe(text: string): boolean {
 
 function sanitizeCaralitaReply(raw: string): string {
   if (!raw) return "";
-  // Redactar cualquier posible filtración accidental de tokens o rutas internas y evitar pedidos residuales de DNI
-  return raw
+  // Redactar filtraciones accidentales, pedidos de DNI, instrucciones de manipular router/ONU/ONT y sugerencias de llamada telefónica
+  let clean = raw
     .replace(/\b(sk-[a-zA-Z0-9_-]{16,}|gsk_[a-zA-Z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,})\b/g, "[protegido]")
     .replace(/\b(src\/[a-zA-Z0-9_./-]+|\.env(?:\.local)?)\b/g, "sistema")
     .replace(/\bDNI\s*\/\s*CUIT\b/gi, "número de cliente (si lo tenés) y teléfono de contacto")
     .replace(/\b(tu|el|su)\s+n[uú]mero\s+de\s+DNI\b/gi, "tu número de cliente (si lo tenés disponible) y teléfono de contacto")
-    .replace(/\bpasame\s+tu\s+DNI\b/gi, "pasame tu número de cliente (si lo tenés a mano) y un teléfono de contacto");
+    .replace(/\bpasame\s+tu\s+DNI\b/gi, "pasame tu número de cliente (si lo tenés a mano) y un teléfono de contacto")
+    .replace(/\b(llam[aá](?:nos|r)?|comunic[aá]te\s+telef[oó]nicamente|por\s+llamada(?:\s+telef[oó]nica)?|por\s+tel[eé]fono)\b/gi, "escribinos por WhatsApp");
+
+  if (/(reinici[aáe]|desenchuf[aáe]|apag[aáe]\s+y\s+prend|resete[aáe]|desconect[aáe]|toc[aáe]\s+el\s+bot[oó]n)[^.\n]{0,80}(router|m[oó]dem|onu|ont|equipo)/i.test(clean)) {
+    clean = clean.replace(
+      /[^.\n]*(reinici[aáe]|desenchuf[aáe]|apag[aáe]\s+y\s+prend|resete[aáe]|desconect[aáe]|toc[aáe]\s+el\s+bot[oó]n)[^.\n]*(router|m[oó]dem|onu|ont|equipo)[^.\n]*\.?/gi,
+      "Por garantía no hace falta que toques ni reinicies el equipo; nuestro equipo lo revisa directamente por este WhatsApp."
+    );
+  }
+  return clean.replace(/\s{2,}/g, " ").trim();
+}
+
+const LOOP_STOPWORDS = new Set([
+  "hola", "buenas", "buen", "como", "estas", "tengo", "quiero", "necesito", "pueden", "puede",
+  "para", "pero", "porque", "desde", "hasta", "sobre", "este", "esta", "esto", "favor", "gracias",
+  "caralita", "carale", "consulta", "ayuda", "sigue", "igual", "todavia",
+]);
+
+function extractTopicTokens(text: string): Set<string> {
+  const normalized = (text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ");
+  const tokens = normalized
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !LOOP_STOPWORDS.has(w));
+  return new Set(tokens);
+}
+
+function detectRepetitiveTopicLoop(messages: CoreMessage[], lastUserMessage: string): boolean {
+  const userTurns = messages.filter((m) => m.role === "user").map((m) => m.content || "");
+  const assistantTurns = messages.filter((m) => m.role === "assistant");
+  if (assistantTurns.length === 0 || userTurns.length < 2) return false;
+
+  const currentTokens = extractTopicTokens(lastUserMessage);
+  if (currentTokens.size === 0) return false;
+
+  // Excluir el último turno de usuario si coincide con lastUserMessage
+  const priorTurns = userTurns.slice(0, -1).slice(-3);
+  let overlappingTurns = 0;
+  for (const prev of priorTurns) {
+    const prevTokens = extractTopicTokens(prev);
+    let shared = 0;
+    for (const tok of currentTokens) {
+      if (prevTokens.has(tok)) shared++;
+    }
+    const minLen = Math.min(currentTokens.size, prevTokens.size);
+    if (shared >= 2 || (minLen > 0 && shared / minLen >= 0.5)) {
+      overlappingTurns++;
+    }
+  }
+  return overlappingTurns >= 1;
 }
 
 const AUTHORITATIVE_COMMERCIAL_POLICY = [
   "[POLÍTICA OPERATIVA Y DE DERIVACIÓN • CARALE COMUNICACIONES]",
-  "• Contratación de servicio (altas/planes): orientar y derivar a 'Servicio de Atención al Cliente' (+54 9 11 3171-7941).",
-  "• Problemas técnicos (cortes/señal/Wi-Fi): orientar y derivar a 'Servicio de Atención al Cliente' (+54 9 11 3171-7941).",
-  "• Temas administrativos (pagos, facturas, comprobantes, estado de cuenta, administración): derivar a 'Carale Admin' (+54 9 11 6689-6008) y pedir número de cliente (si lo tiene disponible) y teléfono de contacto para que Administración lo ubique.",
+  "• Contratación de servicio (altas/planes): orientar y derivar por WhatsApp a 'Servicio de Atención al Cliente' (WhatsApp +54 9 11 3171-7941).",
+  "• Problemas técnicos (cortes/señal/Wi-Fi): orientar y derivar por WhatsApp a 'Servicio de Atención al Cliente' (WhatsApp +54 9 11 3171-7941). PROHIBIDO instruir a manipular, desenchufar o reiniciar router/ONU/ONT (por garantía).",
+  "• Temas administrativos (pagos, facturas, comprobantes, estado de cuenta, administración): derivar por WhatsApp a 'Carale Admin' (WhatsApp +54 9 11 6689-6008) y pedir número de cliente (si lo tiene disponible) y teléfono de contacto para que Administración lo ubique.",
+  "• DERIVACIÓN SOLO POR WHATSAPP: indicar SIEMPRE continuar por WhatsApp y NUNCA sugerir llamadas telefónicas.",
   "• PROHIBIDO pedir número de DNI por el momento.",
   "• Contexto geográfico interno (USO RESTRINGIDO): CARALE Comunicaciones opera en Lanús y Avellaneda, Provincia de Buenos Aires. NO mencionar ubicaciones ni barrios espontáneamente; SOLO si preguntan explícitamente dónde está ubicada la empresa o zona de cobertura, responder brevemente que operan en Lanús y Avellaneda (Provincia de Buenos Aires) y pedir calle y altura exacta.",
   "• Planes Hogar: Fibra Hogar Esencial 100 Mbps y Fibra Hogar Plus 300 Mbps (tope máximo ofrecido: hasta 300 Mbps).",
@@ -124,6 +177,31 @@ export async function runSubscriberAgent(params: {
     };
   }
 
+  // 0.5. Detección de bucle repetitivo sobre el mismo tema: respuesta corta (máx. 2 líneas) derivando a asesor por WhatsApp
+  if (detectRepetitiveTopicLoop(params.messages, params.lastUserMessage)) {
+    const isAdminTopic = /(factura|pago|comprobante|administraci[oó]n|baja|titular|cuenta|deuda)/i.test(
+      params.lastUserMessage
+    );
+    const shortEscalation = isAdminTopic
+      ? "Veo que seguimos con la misma consulta administrativa y ya la derivo a un asesor.\nSeguimos por WhatsApp con Carale Admin (+54 9 11 6689-6008); dejá tu número de cliente si lo tenés."
+      : "Veo que seguimos con el mismo tema y ya dejo tu caso con un asesor para resolverlo.\nSeguimos por este mismo WhatsApp (+54 9 11 3171-7941); dejame tu número de cliente si lo tenés.";
+    return {
+      success: true,
+      role: "assistant",
+      content: shortEscalation,
+      technicalPayload: null,
+      ticketsCreados: [],
+      contextInjected: false,
+      provider: "loop-guard",
+      model: "anti-loop-escalation",
+      channel: params.channel,
+      intent: "human_handoff",
+      agent: "subscriber-agent",
+      requiresHumanHandoff: true,
+      handoffReason: "Bucle repetitivo detectado sobre el mismo tema",
+    };
+  }
+
   const handoffCheck = detectHumanHandoffRequest(params.lastUserMessage);
 
   const needsCommercialOrSpeedPolicy =
@@ -166,7 +244,7 @@ export async function runSubscriberAgent(params: {
   }
   if (handoffCheck.triggered) {
     contextBlocks.push(
-      `[ALERTA DE DERIVACIÓN HUMANA]: El usuario solicitó atención humana o reportó una urgencia (${handoffCheck.reason}). Confirmá con calidez que derivás su caso de inmediato al Servicio de Atención al Cliente (+54 9 11 3171-7941) / guardia de CARALE, solicitando número de cliente (si lo tiene disponible) y teléfono de contacto (SIN pedir DNI).`
+      `[ALERTA DE DERIVACIÓN HUMANA]: El usuario solicitó atención humana o reportó una urgencia (${handoffCheck.reason}). Confirmá con calidez en máximo 2 líneas que derivás su caso de inmediato por WhatsApp al Servicio de Atención al Cliente (WhatsApp +54 9 11 3171-7941), SIN sugerir llamadas telefónicas y SIN pedir DNI.`
     );
   }
 
@@ -209,16 +287,16 @@ export async function runSubscriberAgent(params: {
   if (!content) {
     if (handoffCheck.triggered) {
       content =
-        "Ya mismo derivo tu consulta a nuestro Servicio de Atención al Cliente (+54 9 11 3171-7941) para que te asistan de forma directa. Si tenés tu número de cliente a mano y un teléfono de contacto, dejámelos por acá así te ubican enseguida.";
+        "Ya mismo derivo tu consulta a un asesor del Servicio de Atención al Cliente.\nSeguimos por este mismo WhatsApp (+54 9 11 3171-7941); si tenés tu número de cliente, dejámelo por acá.";
     } else if (/(factura|pago|comprobante|administraci[oó]n|baja|titular|cuenta|deuda)/i.test(params.lastUserMessage)) {
       content =
-        "Para temas administrativos y de facturación te derivo con Carale Admin (+54 9 11 6689-6008). Si querés, pasame tu número de cliente (si lo tenés disponible) y un teléfono de contacto para que Administración te ubique rápido.";
+        "Para temas administrativos y de facturación te derivo por WhatsApp con Carale Admin (+54 9 11 6689-6008).\nPasame tu número de cliente (si lo tenés) por este medio así Administración te ubica rápido.";
     } else if (/^(hola|buen\s*d[ií]a|buenas|hey|saludos|que\s*tal|c[oó]mo\s*est[aá]s)/i.test(params.lastUserMessage.trim())) {
       content =
         "¡Hola! Soy Caralita, de CARALE Comunicaciones. ¿Cómo estás? Contame en qué te puedo ayudar hoy.";
     } else {
       content =
-        "Recibí tu consulta. Si es por contratación de servicio o soporte técnico, podés comunicarte directo con nuestro Servicio de Atención al Cliente (+54 9 11 3171-7941); y por temas administrativos con Carale Admin (+54 9 11 6689-6008) indicando tu número de cliente (si lo tenés) y teléfono de contacto.";
+        "Recibí tu consulta. Seguimos por WhatsApp con Servicio de Atención al Cliente (+54 9 11 3171-7941) para altas o soporte, o por WhatsApp con Carale Admin (+54 9 11 6689-6008) para gestiones administrativas.";
     }
   }
 

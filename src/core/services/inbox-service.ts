@@ -118,6 +118,8 @@ export interface InboundWhatsAppInput {
   phoneNumberId?: string;
   techId?: string;
   timestamp?: string | null;
+  /** Si es true, solo persiste el evento/mensaje en el NOC sin disparar respuesta automática */
+  recordOnly?: boolean;
 }
 
 export interface InboundWhatsAppResult {
@@ -511,6 +513,16 @@ export async function handleIncomingWhatsAppMessage(
 
   const currentStatus: ThreadStatus = thread?.status || "bot_active";
 
+  if (input.recordOnly) {
+    return {
+      threadId: thread?.id ?? null,
+      session,
+      threadStatus: currentStatus,
+      botSuppressed: true,
+      suppressionReason: "Registro unificado en NOC (solo lectura / sin auto-reply).",
+    };
+  }
+
   // 3. KILL SWITCH DURO: impide cualquier respuesta automática de Caralita aunque llegue trigger o devuelva control
   if (!isWhatsAppAutoReplyEnabled()) {
     console.log(
@@ -728,10 +740,12 @@ export async function syncBridgeOutboundMessage(params: {
   senderType?: "bot" | "operator";
   externalMessageId?: string | null;
   sentAt?: string | null;
-}): Promise<{ synced: boolean; deduplicated: boolean; threadId: number | null }> {
+  autoPause?: boolean;
+}): Promise<{ synced: boolean; deduplicated: boolean; threadId: number | null; threadStatus?: ThreadStatus }> {
   const normalizedPhone = normalizePhone(params.to);
   const session = normalizeSession(params.session);
   const senderType: "bot" | "operator" = params.senderType === "operator" ? "operator" : "bot";
+  const shouldAutoPause = senderType === "operator" && params.autoPause !== false;
   const cleanText = params.text.trim();
   const sentAtIso = normalizeIsoTimestamp(params.sentAt) || new Date().toISOString();
 
@@ -751,20 +765,21 @@ export async function syncBridgeOutboundMessage(params: {
     LIMIT 1;
   `) as Array<{ id: number }>;
 
+  const initialStatus: ThreadStatus = shouldAutoPause ? "in_human_call" : "bot_active";
   let threadId: number;
   if (existingThreads.length > 0) {
     threadId = existingThreads[0].id;
   } else if (hasSessionCol) {
     const inserted = (await sql`
-      INSERT INTO whatsapp_threads (phone_number, session, status, unread_count, last_message_preview, last_activity)
-      VALUES (${normalizedPhone}, ${session}, 'bot_active', 0, ${cleanText.slice(0, 140)}, ${sentAtIso}::timestamptz)
+      INSERT INTO whatsapp_threads (phone_number, session, status, assigned_operator, unread_count, last_message_preview, last_activity)
+      VALUES (${normalizedPhone}, ${session}, ${initialStatus}, ${shouldAutoPause ? "Operador WhatsApp" : null}, 0, ${cleanText.slice(0, 140)}, ${sentAtIso}::timestamptz)
       RETURNING id;
     `) as Array<{ id: number }>;
     threadId = inserted[0].id;
   } else {
     const inserted = (await sql`
-      INSERT INTO whatsapp_threads (phone_number, status, unread_count, last_message_preview, last_activity)
-      VALUES (${normalizedPhone}, 'bot_active', 0, ${cleanText.slice(0, 140)}, ${sentAtIso}::timestamptz)
+      INSERT INTO whatsapp_threads (phone_number, status, assigned_operator, unread_count, last_message_preview, last_activity)
+      VALUES (${normalizedPhone}, ${initialStatus}, ${shouldAutoPause ? "Operador WhatsApp" : null}, 0, ${cleanText.slice(0, 140)}, ${sentAtIso}::timestamptz)
       RETURNING id;
     `) as Array<{ id: number }>;
     threadId = inserted[0].id;
@@ -777,7 +792,7 @@ export async function syncBridgeOutboundMessage(params: {
       LIMIT 1;
     `) as Array<{ id: number }>;
     if (existingById.length > 0) {
-      return { synced: true, deduplicated: true, threadId };
+      return { synced: true, deduplicated: true, threadId, threadStatus: shouldAutoPause ? "in_human_call" : undefined };
     }
   }
 
@@ -800,7 +815,7 @@ export async function syncBridgeOutboundMessage(params: {
         WHERE id = ${recentSame[0].id};
       `;
     }
-    return { synced: true, deduplicated: true, threadId };
+    return { synced: true, deduplicated: true, threadId, threadStatus: shouldAutoPause ? "in_human_call" : undefined };
   }
 
   await sql`
@@ -810,13 +825,96 @@ export async function syncBridgeOutboundMessage(params: {
 
   const preview =
     senderType === "operator" ? `[Operador]: ${cleanText.slice(0, 80)}` : cleanText.slice(0, 140);
+  if (shouldAutoPause) {
+    await sql`
+      UPDATE whatsapp_threads
+      SET
+        status = 'in_human_call',
+        assigned_operator = COALESCE(assigned_operator, 'Operador WhatsApp'),
+        unread_count = 0,
+        last_message_preview = ${preview},
+        last_activity = ${sentAtIso}::timestamptz
+      WHERE id = ${threadId};
+    `;
+  } else {
+    await sql`
+      UPDATE whatsapp_threads
+      SET
+        last_message_preview = ${preview},
+        last_activity = ${sentAtIso}::timestamptz
+      WHERE id = ${threadId};
+    `;
+  }
+
+  return { synced: true, deduplicated: false, threadId, threadStatus: shouldAutoPause ? "in_human_call" : undefined };
+}
+
+/**
+ * Permite pausar o reanudar Caralita en un hilo específico desde un comando de operador en WhatsApp.
+ */
+export async function setThreadBotStateByPhone(params: {
+  phoneNumber: string;
+  session?: WhatsAppSessionType;
+  action: "pause" | "resume";
+  operatorName?: string;
+}): Promise<{ ok: boolean; threadId: number | null; status: ThreadStatus }> {
+  const normalizedPhone = normalizePhone(params.phoneNumber);
+  const session = normalizeSession(params.session);
+  const nextStatus: ThreadStatus = params.action === "pause" ? "in_human_call" : "bot_active";
+  const operatorLabel = params.operatorName || "Operador WhatsApp";
+
+  if (isDemoMode) {
+    return { ok: true, threadId: 999, status: nextStatus };
+  }
+
+  const hasSessionCol = await ensureThreadSessionColumn();
+  const digits = normalizedPhone.replace(/\D/g, "");
+  const suffix8 = digits.length >= 8 ? digits.slice(-8) : digits;
+
+  const existing = (await sql`
+    SELECT id
+    FROM whatsapp_threads
+    WHERE phone_number = ${normalizedPhone}
+       OR (LENGTH(${suffix8}) >= 8 AND regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE ${"%" + suffix8})
+    LIMIT 1;
+  `) as Array<{ id: number }>;
+
+  let threadId: number;
+  if (existing.length > 0) {
+    threadId = existing[0].id;
+    await sql`
+      UPDATE whatsapp_threads
+      SET
+        status = ${nextStatus},
+        assigned_operator = ${nextStatus === "bot_active" ? null : operatorLabel},
+        last_activity = NOW()
+      WHERE id = ${threadId};
+    `;
+  } else if (hasSessionCol) {
+    const inserted = (await sql`
+      INSERT INTO whatsapp_threads (phone_number, session, status, assigned_operator, unread_count, last_message_preview, last_activity)
+      VALUES (${normalizedPhone}, ${session}, ${nextStatus}, ${nextStatus === "bot_active" ? null : operatorLabel}, 0, ${params.action === "pause" ? "[Operador pausó Caralita]" : "[Operador reanudó Caralita]"}, NOW())
+      RETURNING id;
+    `) as Array<{ id: number }>;
+    threadId = inserted[0].id;
+  } else {
+    const inserted = (await sql`
+      INSERT INTO whatsapp_threads (phone_number, status, assigned_operator, unread_count, last_message_preview, last_activity)
+      VALUES (${normalizedPhone}, ${nextStatus}, ${nextStatus === "bot_active" ? null : operatorLabel}, 0, ${params.action === "pause" ? "[Operador pausó Caralita]" : "[Operador reanudó Caralita]"}, NOW())
+      RETURNING id;
+    `) as Array<{ id: number }>;
+    threadId = inserted[0].id;
+  }
+
+  const systemNote =
+    params.action === "pause"
+      ? "⏸️ Operador pausó Caralita desde WhatsApp (humano al mando)."
+      : "▶️ Operador reanudó Caralita desde WhatsApp.";
+
   await sql`
-    UPDATE whatsapp_threads
-    SET
-      last_message_preview = ${preview},
-      last_activity = ${sentAtIso}::timestamptz
-    WHERE id = ${threadId};
+    INSERT INTO whatsapp_messages (thread_id, sender_type, content)
+    VALUES (${threadId}, 'operator', ${systemNote});
   `;
 
-  return { synced: true, deduplicated: false, threadId };
+  return { ok: true, threadId, status: nextStatus };
 }

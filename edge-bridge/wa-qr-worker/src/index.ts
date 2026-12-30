@@ -241,15 +241,16 @@ function formatSingleBubbleReply(raw: string): string {
 
 function buildCleanEscalationMessage(): string {
   return [
-    "Hola, soy Caralita de CARALE Comunicaciones. En este momento no puedo completar tu consulta de forma automática, pero ya dejé tu caso listo para un asesor.",
-    "",
-    "Para agilizar la atención, respondé con el número de opción:",
-    "1) Problemas de conexión o corte de servicio",
-    "2) Pagos, facturación o envío de comprobante",
-    "3) Otra consulta comercial o administrativa",
-    "",
-    "¿Cuál opción corresponde a tu consulta y cuál es tu nombre o número de cliente?",
+    "Ya dejé tu consulta derivada a un asesor de CARALE Comunicaciones.",
+    "Seguimos por este mismo WhatsApp (+54 9 11 3171-7941); si tenés tu número de cliente, dejámelo por acá.",
   ].join("\n");
+}
+
+function parseOperatorCommand(text: string): "pause" | "resume" | null {
+  const clean = text.trim().toLowerCase();
+  if (/^[/!#](pausar|pausa|humano|stop|silenciar)\b/.test(clean)) return "pause";
+  if (/^[/!#](reanudar|bot|caralita|activar|resume)\b/.test(clean)) return "resume";
+  return null;
 }
 
 // Control anti-ráfaga: registra timestamps de envíos recientes y serializa entregas salientes
@@ -445,7 +446,55 @@ function extractMessageText(msg: WAMessage): string {
     return m.buttonsResponseMessage.selectedDisplayText.trim();
   }
   if (m.listResponseMessage?.title) return m.listResponseMessage.title.trim();
+  // Adjuntos sin texto para que queden unificados en la Mesa de Entrada del NOC
+  if (m.audioMessage) return m.audioMessage.ptt ? "[Nota de voz]" : "[Audio adjunto]";
+  if (m.imageMessage) return "[Imagen adjunta]";
+  if (m.videoMessage) return "[Video adjunto]";
+  if (m.documentMessage) return `[Documento adjunto: ${m.documentMessage.fileName || "archivo"}]`;
+  if (m.stickerMessage) return "[Sticker]";
+  if (m.locationMessage || m.liveLocationMessage) return "[Ubicación compartida]";
+  if (m.contactMessage || m.contactsArrayMessage) return "[Contacto compartido]";
   return "";
+}
+
+async function syncOperatorCommandToNoraCore(params: {
+  session: SessionKey;
+  phone: string;
+  action: "pause" | "resume";
+}): Promise<void> {
+  const webhookPath = cartridgeState?.cartridge.webhookTarget || "/api/webhooks/whatsapp";
+  const normalizedPath = webhookPath.startsWith("/") ? webhookPath : `/${webhookPath}`;
+  const candidateBases = Array.from(new Set([NORA_CORE_URL, NORA_CLOUD_URL].filter(Boolean)));
+  const payloadBody = JSON.stringify({
+    source: "edge-bridge-qr",
+    event: "operator_command",
+    session: params.session,
+    phone: params.phone,
+    action: params.action,
+    operatorName: "Operador WhatsApp",
+    timezone: WA_TIMEZONE,
+  });
+
+  for (const baseUrl of candidateBases) {
+    const targetUrl = `${baseUrl}${normalizedPath}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(targetUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(EDGE_BRIDGE_SECRET ? { "x-bridge-secret": EDGE_BRIDGE_SECRET } : {}),
+        },
+        body: payloadBody,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (res.ok) return;
+    } catch {
+      clearTimeout(timeoutId);
+    }
+  }
 }
 
 async function syncOutboundToNoraCore(params: {
@@ -455,6 +504,7 @@ async function syncOutboundToNoraCore(params: {
   externalMessageId: string | null;
   senderType: "bot" | "operator";
   sentAtIso?: string;
+  autoPause?: boolean;
 }): Promise<void> {
   const webhookPath = cartridgeState?.cartridge.webhookTarget || "/api/webhooks/whatsapp";
   const normalizedPath = webhookPath.startsWith("/") ? webhookPath : `/${webhookPath}`;
@@ -468,6 +518,7 @@ async function syncOutboundToNoraCore(params: {
     senderType: params.senderType,
     externalMessageId: params.externalMessageId,
     sentAt: params.sentAtIso || new Date().toISOString(),
+    autoPause: params.autoPause !== false,
     timezone: WA_TIMEZONE,
   });
 
@@ -501,6 +552,7 @@ async function forwardInboundToNoraCore(params: {
   text: string;
   externalMessageId: string | null;
   messageTimestampIso?: string;
+  recordOnly?: boolean;
 }): Promise<void> {
   if (cartridgeState?.killSwitch || cartridgeState?.active === false) {
     console.warn(`[WA-WORKER:${params.session}] Kill-switch activo; mensaje de ${params.from} ignorado.`);
@@ -521,6 +573,7 @@ async function forwardInboundToNoraCore(params: {
     text: params.text,
     externalMessageId: params.externalMessageId,
     timestamp: params.messageTimestampIso || new Date().toISOString(),
+    recordOnly: Boolean(params.recordOnly),
     timezone: WA_TIMEZONE,
   });
 
@@ -558,8 +611,10 @@ async function forwardInboundToNoraCore(params: {
       };
 
       console.log(
-        `[WA-WORKER:${params.session}] Mensaje de ${params.from} procesado por ${targetUrl} OK.`
+        `[WA-WORKER:${params.session}] Mensaje de ${params.from} procesado por ${targetUrl} OK.${params.recordOnly ? " (recordOnly)" : ""}`
       );
+
+      if (params.recordOnly) return;
 
       // Si Nora Core generó una respuesta válida y aún no fue entregada por callback (ej. Core en Vercel o timeout local),
       // enviarla inmediatamente desde el socket Baileys al JID exacto (soporta @lid y @s.whatsapp.net).
@@ -639,6 +694,7 @@ async function forwardInboundToNoraCore(params: {
   }
 
   // Derivación limpia ante falla total del Core: respetando kill switch duro y freno anti-repetición
+  if (params.recordOnly) return;
   if (!WA_AUTO_REPLY_ENABLED) {
     console.warn(
       `🛑 [WA-WORKER:${params.session}] Kill switch WA_AUTO_REPLY_ENABLED=false activo; derivación automática omitida para ${params.from}.`
@@ -804,6 +860,38 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
       }
     });
 
+    // Registro unificado de llamadas de WhatsApp en Mesa de Entrada del NOC (recordOnly)
+    sock.ev.on("call", async (calls) => {
+      for (const call of calls) {
+        const callJid = call.from || call.chatId || "";
+        if (!callJid || callJid.endsWith("@g.us")) continue;
+        const callerPhone = extractPhoneFromJid(callJid);
+        if (!callerPhone) continue;
+        const statusLabel =
+          call.status === "offer"
+            ? "entrante"
+            : call.status === "timeout"
+            ? "perdida"
+            : call.status === "reject"
+            ? "rechazada"
+            : call.status || "evento";
+        const callKey = `call:${call.id || callJid}:${statusLabel}`;
+        if (!markMessageProcessed(callKey)) continue;
+
+        console.log(`📞 [WA-WORKER:${sessionKey}] Llamada (${statusLabel}) de ${callerPhone} registrada en NOC.`);
+        void forwardInboundToNoraCore({
+          session: sessionKey,
+          from: callerPhone,
+          remoteJid: callJid,
+          pushName: null,
+          text: `[Llamada de WhatsApp ${statusLabel} — seguimiento exclusivamente por WhatsApp]`,
+          externalMessageId: call.id ? `call-${call.id}-${statusLabel}` : null,
+          messageTimestampIso: call.date ? new Date(call.date).toISOString() : new Date().toISOString(),
+          recordOnly: true,
+        });
+      }
+    });
+
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
       // Anti-ban: SOLO mensajes nuevos en vivo (nunca procesar cola histórica/offline type=append al reconectar)
       if (type !== "notify") return;
@@ -835,13 +923,56 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           continue;
         }
 
-        // Permitir prueba en chat propio ("Tú") solo si incluye la seña; ignorar mensajes salientes a terceros
+        // Intervención humana desde WhatsApp Web / teléfono: comandos /pausar y /reanudar + auto-pausa + sync al NOC
         if (msg.key.fromMe) {
           const remoteDigits = (extractPhoneFromJid(remoteJid) || "").replace(/\D/g, "");
           const isSelfChat =
             Boolean(remoteDigits) &&
             (remoteDigits === ownPhoneDigits || (Boolean(ownLidDigits) && remoteDigits === ownLidDigits));
-          if (!isSelfChat) continue;
+          if (!isSelfChat) {
+            const operatorText = extractMessageText(msg);
+            const targetPhone = extractPhoneFromJid(remoteJid);
+            if (!operatorText || !targetPhone) continue;
+            if (!markMessageProcessed(externalMessageId)) continue;
+
+            const senderKey = getSenderKey(sessionKey, targetPhone);
+            const cmd = parseOperatorCommand(operatorText);
+            if (cmd) {
+              markSenderSuppressed(senderKey, cmd === "pause");
+              console.log(
+                `🎛️ [WA-WORKER:${sessionKey}] Comando de operador "${cmd}" desde WhatsApp para ${targetPhone}.`
+              );
+              void syncOperatorCommandToNoraCore({
+                session: sessionKey,
+                phone: targetPhone,
+                action: cmd,
+              });
+              continue;
+            }
+
+            // Auto-pausa al detectar intervención humana real y registro unificado en el NOC
+            markSenderSuppressed(senderKey, true);
+            const rawOpTs = msg.messageTimestamp as unknown;
+            const opTsSec =
+              typeof rawOpTs === "number"
+                ? rawOpTs
+                : typeof rawOpTs === "object" && rawOpTs !== null && "toNumber" in rawOpTs && typeof (rawOpTs as { toNumber: () => number }).toNumber === "function"
+                ? (rawOpTs as { toNumber: () => number }).toNumber()
+                : Number(rawOpTs || nowSec);
+            console.log(
+              `🧑‍💻 [WA-WORKER:${sessionKey}] Intervención humana detectada para ${targetPhone} — auto-pausa activa y sincronizado al NOC.`
+            );
+            void syncOutboundToNoraCore({
+              session: sessionKey,
+              to: targetPhone,
+              text: operatorText,
+              externalMessageId,
+              senderType: "operator",
+              sentAtIso: new Date(opTsSec * 1000).toISOString(),
+              autoPause: true,
+            });
+            continue;
+          }
         }
 
         // Anti-ráfaga al reconectar: descartar mensajes emitidos antes de abrir la sesión o con >120s de antigüedad
@@ -863,14 +994,6 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
 
         const text = extractMessageText(msg);
         if (!text) continue;
-
-        // Filtro por palabra seña en sesión pública (ej. "caralita") para no responder a clientes generales durante pruebas
-        if (sessionKey === "public" && !matchesPublicTrigger(text)) {
-          console.log(
-            `🛡️ [WA-WORKER:public] Ignorado sin seña "${PUBLIC_TRIGGER_KEYWORD}" de ${remoteJid}: "${text.slice(0, 45)}"`
-          );
-          continue;
-        }
 
         if (!markMessageProcessed(externalMessageId)) continue;
 
@@ -897,6 +1020,24 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
 
         const pushName = msg.pushName || null;
         const messageTimestampIso = new Date(msgTs * 1000).toISOString();
+
+        // Filtro por palabra seña en sesión pública: registra SIEMPRE en el NOC (recordOnly) para no perder mensajes respecto a WhatsApp Web
+        if (sessionKey === "public" && !matchesPublicTrigger(text)) {
+          console.log(
+            `📝 [WA-WORKER:public] Registrado en NOC (sin seña "${PUBLIC_TRIGGER_KEYWORD}") de ${from}: "${text.slice(0, 45)}"`
+          );
+          void forwardInboundToNoraCore({
+            session: sessionKey,
+            from,
+            remoteJid: replyJid,
+            pushName,
+            text,
+            externalMessageId,
+            messageTimestampIso,
+            recordOnly: true,
+          });
+          continue;
+        }
 
         console.log(
           `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} [in=${remoteJid} -> reply=${replyJid}] (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`

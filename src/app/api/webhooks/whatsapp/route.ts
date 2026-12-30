@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   handleIncomingWhatsAppMessage,
+  setThreadBotStateByPhone,
   syncBridgeOutboundMessage,
 } from "@/core/services/inbox-service";
 
@@ -47,6 +48,23 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Unauthorized bridge secret" }, { status: 401 });
       }
 
+      if (payload.event === "operator_command") {
+        const phone = String(payload.phone || payload.to || payload.from || "").trim();
+        const action = payload.action === "resume" ? "resume" : "pause";
+        if (!phone) {
+          return NextResponse.json({ error: "Campo 'phone' requerido" }, { status: 400 });
+        }
+
+        const cmdResult = await setThreadBotStateByPhone({
+          phoneNumber: phone,
+          session: payload.session === "tech" ? "tech" : "public",
+          action,
+          operatorName: payload.operatorName || "Operador WhatsApp",
+        });
+
+        return NextResponse.json({ status: "EDGE_BRIDGE_OPERATOR_COMMAND", result: cmdResult }, { status: 200 });
+      }
+
       if (payload.direction === "outbound") {
         const to = String(payload.to || payload.from || "").trim();
         const text = String(payload.text || "").trim();
@@ -61,6 +79,7 @@ export async function POST(req: NextRequest) {
           senderType: payload.senderType === "operator" ? "operator" : "bot",
           externalMessageId: payload.externalMessageId || payload.messageId || null,
           sentAt: payload.sentAt || payload.timestamp || null,
+          autoPause: payload.autoPause !== false,
         });
 
         return NextResponse.json({ status: "EDGE_BRIDGE_OUTBOUND_SYNCED", result: syncResult }, { status: 200 });
@@ -82,6 +101,7 @@ export async function POST(req: NextRequest) {
         imageBase64: payload.imageBase64 || null,
         techId: payload.techId,
         timestamp: payload.timestamp || null,
+        recordOnly: Boolean(payload.recordOnly),
       });
 
       return NextResponse.json({ status: "EDGE_BRIDGE_PROCESSED", result }, { status: 200 });
