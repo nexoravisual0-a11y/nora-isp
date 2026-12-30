@@ -41,6 +41,23 @@ export interface WhatsAppMessage {
   created_at: string;
 }
 
+const ARGENTINA_TIMEZONE = "America/Argentina/Buenos_Aires";
+
+function formatArgentinaTime(value: string | null | undefined): string {
+  if (!value) return "--:--";
+  const trimmed = String(value).trim();
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = hasTz ? trimmed : `${trimmed.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return "--:--";
+  return date.toLocaleTimeString("es-AR", {
+    timeZone: ARGENTINA_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
 export default function WhatsAppInboxModal({
   isOpen,
   onClose,
@@ -303,10 +320,7 @@ export default function WhatsAppInboxModal({
                           {t.customer_name || t.phone_number}
                         </span>
                         <span className="text-[10px] text-neutral-500 font-mono">
-                          {new Date(t.last_activity).toLocaleTimeString("es-AR", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatArgentinaTime(t.last_activity)}
                         </span>
                       </div>
 
@@ -455,10 +469,7 @@ export default function WhatsAppInboxModal({
                                 <span className="text-neutral-400">Cliente</span>
                               )}
                               <span className="text-neutral-500 ml-auto font-normal">
-                                {new Date(m.created_at).toLocaleTimeString("es-AR", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}
+                                {formatArgentinaTime(m.created_at)}
                               </span>
                             </div>
                             <p>{cleanMessageText(m.content)}</p>

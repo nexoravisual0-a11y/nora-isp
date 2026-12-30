@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleIncomingWhatsAppMessage } from "@/core/services/inbox-service";
+import {
+  handleIncomingWhatsAppMessage,
+  syncBridgeOutboundMessage,
+} from "@/core/services/inbox-service";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +47,25 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Unauthorized bridge secret" }, { status: 401 });
       }
 
+      if (payload.direction === "outbound") {
+        const to = String(payload.to || payload.from || "").trim();
+        const text = String(payload.text || "").trim();
+        if (!to || !text) {
+          return NextResponse.json({ error: "Campos 'to' y 'text' requeridos" }, { status: 400 });
+        }
+
+        const syncResult = await syncBridgeOutboundMessage({
+          to,
+          text,
+          session: payload.session === "tech" ? "tech" : "public",
+          senderType: payload.senderType === "operator" ? "operator" : "bot",
+          externalMessageId: payload.externalMessageId || payload.messageId || null,
+          sentAt: payload.sentAt || payload.timestamp || null,
+        });
+
+        return NextResponse.json({ status: "EDGE_BRIDGE_OUTBOUND_SYNCED", result: syncResult }, { status: 200 });
+      }
+
       const from = String(payload.from || "").trim();
       const text = String(payload.text || "").trim();
       if (!from || (!text && !payload.imageBase64)) {
@@ -59,6 +81,7 @@ export async function POST(req: NextRequest) {
         mediaUrl: payload.mediaUrl || null,
         imageBase64: payload.imageBase64 || null,
         techId: payload.techId,
+        timestamp: payload.timestamp || null,
       });
 
       return NextResponse.json({ status: "EDGE_BRIDGE_PROCESSED", result }, { status: 200 });

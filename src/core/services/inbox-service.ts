@@ -9,6 +9,62 @@ export type WhatsAppSessionType = "public" | "tech";
 /** Estados donde el bot debe abstenerse de responder para no pisar a un operador humano */
 const HUMAN_OWNED_STATUSES = new Set<ThreadStatus>(["requires_human", "in_human_call", "resolved"]);
 
+export const NOC_TIMEZONE = (process.env.WA_TIMEZONE || "America/Argentina/Buenos_Aires").trim();
+
+/** Kill switch duro de respuestas automáticas de Caralita (default false) */
+export function isWhatsAppAutoReplyEnabled(): boolean {
+  return /^(1|true|yes|on)$/i.test((process.env.WA_AUTO_REPLY_ENABLED ?? "false").trim());
+}
+
+function normalizeIsoTimestamp(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const candidate = hasTz ? trimmed : `${trimmed.replace(" ", "T")}Z`;
+  const parsed = new Date(candidate);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function normalizeReplyForDedup(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isFallbackOrIntermittencyText(text: string): boolean {
+  return /(intermitencia|no pude procesar|no puedo completar|intenta(?:r)? nuevamente|derivamos|requiere asesor|en este momento no puedo|guardia t[eé]cnica|equipo de guardia)/i.test(
+    text
+  );
+}
+
+function isGreetingText(text: string): boolean {
+  const normalized = normalizeReplyForDedup(text);
+  return (
+    /^(hola|buen(?:os|as)?\s+(?:dias?|tardes?|noches?)|bienvenid[oa])\b/.test(normalized) ||
+    /(soy caralita|te habla caralita|asistente (?:virtual|inteligente) de carale)/.test(normalized)
+  );
+}
+
+function isRepetitiveBotReply(candidate: string, history: CoreMessage[]): string | null {
+  const lastAssistant = [...history].reverse().find((m) => m.role === "assistant")?.content?.trim();
+  if (!lastAssistant) return null;
+  if (normalizeReplyForDedup(candidate) === normalizeReplyForDedup(lastAssistant)) {
+    return "mismo mensaje que el último turno";
+  }
+  if (isFallbackOrIntermittencyText(candidate) && isFallbackOrIntermittencyText(lastAssistant)) {
+    return "repite fallback/intermitencia del último turno";
+  }
+  if (isGreetingText(candidate) && isGreetingText(lastAssistant)) {
+    return "repite saludo del último turno";
+  }
+  return null;
+}
+
 export interface WhatsAppThreadRecord {
   id: number;
   phone_number: string;
@@ -61,6 +117,7 @@ export interface InboundWhatsAppInput {
   imageBase64?: string | null;
   phoneNumberId?: string;
   techId?: string;
+  timestamp?: string | null;
 }
 
 export interface InboundWhatsAppResult {
@@ -153,6 +210,7 @@ export async function dispatchOutboundMessage(
           session,
           mediaUrl: params.mediaUrl || undefined,
           threadId: params.threadId,
+          skipNocSync: true,
         }),
         signal: controller.signal,
       });
@@ -437,15 +495,37 @@ export async function handleIncomingWhatsAppMessage(
   });
 
   if (thread && !isDemoMode) {
-    await sql`
-      INSERT INTO whatsapp_messages (thread_id, sender_type, content, media_url, external_message_id)
-      VALUES (${thread.id}, 'customer', ${cleanText}, ${input.mediaUrl || null}, ${input.externalMessageId || null});
-    `;
+    const incomingIso = normalizeIsoTimestamp(input.timestamp);
+    if (incomingIso) {
+      await sql`
+        INSERT INTO whatsapp_messages (thread_id, sender_type, content, media_url, external_message_id, created_at)
+        VALUES (${thread.id}, 'customer', ${cleanText}, ${input.mediaUrl || null}, ${input.externalMessageId || null}, ${incomingIso}::timestamptz);
+      `;
+    } else {
+      await sql`
+        INSERT INTO whatsapp_messages (thread_id, sender_type, content, media_url, external_message_id)
+        VALUES (${thread.id}, 'customer', ${cleanText}, ${input.mediaUrl || null}, ${input.externalMessageId || null});
+      `;
+    }
   }
 
   const currentStatus: ThreadStatus = thread?.status || "bot_active";
 
-  // 3. GUARD DE DERIVACIÓN HUMANA: nunca pisar a un operador humano ni reactivar hilos resueltos/derivados
+  // 3. KILL SWITCH DURO: impide cualquier respuesta automática de Caralita aunque llegue trigger o devuelva control
+  if (!isWhatsAppAutoReplyEnabled()) {
+    console.log(
+      `[INBOX KILL-SWITCH]: Auto-reply desactivado (WA_AUTO_REPLY_ENABLED=false) para hilo #${thread?.id} (${normalizedPhone}, session=${session}).`
+    );
+    return {
+      threadId: thread?.id ?? null,
+      session,
+      threadStatus: currentStatus,
+      botSuppressed: true,
+      suppressionReason: "Auto-reply desactivado por kill-switch duro (WA_AUTO_REPLY_ENABLED=false).",
+    };
+  }
+
+  // 4. GUARD DE DERIVACIÓN HUMANA: nunca pisar a un operador humano ni reactivar hilos resueltos/derivados
   if (HUMAN_OWNED_STATUSES.has(currentStatus)) {
     console.log(
       `[INBOX HANDOFF GUARD]: Bot pausado para hilo #${thread?.id} (${normalizedPhone}, session=${session}) — estado actual: "${currentStatus}".`
@@ -459,7 +539,7 @@ export async function handleIncomingWhatsAppMessage(
     };
   }
 
-  // 4. Cargar historial reciente y delegar al Tren de Agentes (`router.ts`)
+  // 5. Cargar historial reciente y delegar al Tren de Agentes (`router.ts`)
   const history = thread ? await loadRecentThreadHistory(thread.id, 10) : [];
   const messagesForRouter: CoreMessage[] =
     history.length > 0 ? history : [{ role: "user", content: cleanText }];
@@ -485,6 +565,21 @@ export async function handleIncomingWhatsAppMessage(
     replyText =
       "Hola, te habla Caralita, la asistente inteligente de Carale Internet. En este momento estamos experimentando una breve intermitencia. Derivamos tu mensaje a nuestro equipo de guardia técnica.";
     escalatedToHuman = true;
+  }
+
+  // Freno anti-repetición en Core: si repite saludo/fallback/intermitencia del último turno, no enviar
+  const repeatReason = replyText ? isRepetitiveBotReply(replyText, history) : null;
+  if (repeatReason) {
+    console.warn(
+      `[INBOX ANTI-REPEAT]: Respuesta omitida para hilo #${thread?.id} (${normalizedPhone}) — ${repeatReason}.`
+    );
+    return {
+      threadId: thread?.id ?? null,
+      session,
+      threadStatus: currentStatus,
+      botSuppressed: true,
+      suppressionReason: `Freno anti-repetición: ${repeatReason}.`,
+    };
   }
 
   // 5. Despachar respuesta saliente por la sesión correcta (`public` o `tech`)
@@ -620,4 +715,108 @@ export async function sendOperatorReply(params: {
     record: insertRes[0],
     outbound,
   };
+}
+
+/**
+ * Sincroniza en la Mesa de Entrada del NOC cualquier mensaje saliente enviado directamente por el Edge Bridge.
+ * Es idempotente: evita duplicados por `external_message_id` o por contenido idéntico reciente (< 60s).
+ */
+export async function syncBridgeOutboundMessage(params: {
+  to: string;
+  text: string;
+  session?: WhatsAppSessionType;
+  senderType?: "bot" | "operator";
+  externalMessageId?: string | null;
+  sentAt?: string | null;
+}): Promise<{ synced: boolean; deduplicated: boolean; threadId: number | null }> {
+  const normalizedPhone = normalizePhone(params.to);
+  const session = normalizeSession(params.session);
+  const senderType: "bot" | "operator" = params.senderType === "operator" ? "operator" : "bot";
+  const cleanText = params.text.trim();
+  const sentAtIso = normalizeIsoTimestamp(params.sentAt) || new Date().toISOString();
+
+  if (!cleanText || isDemoMode) {
+    return { synced: true, deduplicated: false, threadId: isDemoMode ? 999 : null };
+  }
+
+  const hasSessionCol = await ensureThreadSessionColumn();
+  const digits = normalizedPhone.replace(/\D/g, "");
+  const suffix8 = digits.length >= 8 ? digits.slice(-8) : digits;
+
+  const existingThreads = (await sql`
+    SELECT id
+    FROM whatsapp_threads
+    WHERE phone_number = ${normalizedPhone}
+       OR (LENGTH(${suffix8}) >= 8 AND regexp_replace(phone_number, '[^0-9]', '', 'g') LIKE ${"%" + suffix8})
+    LIMIT 1;
+  `) as Array<{ id: number }>;
+
+  let threadId: number;
+  if (existingThreads.length > 0) {
+    threadId = existingThreads[0].id;
+  } else if (hasSessionCol) {
+    const inserted = (await sql`
+      INSERT INTO whatsapp_threads (phone_number, session, status, unread_count, last_message_preview, last_activity)
+      VALUES (${normalizedPhone}, ${session}, 'bot_active', 0, ${cleanText.slice(0, 140)}, ${sentAtIso}::timestamptz)
+      RETURNING id;
+    `) as Array<{ id: number }>;
+    threadId = inserted[0].id;
+  } else {
+    const inserted = (await sql`
+      INSERT INTO whatsapp_threads (phone_number, status, unread_count, last_message_preview, last_activity)
+      VALUES (${normalizedPhone}, 'bot_active', 0, ${cleanText.slice(0, 140)}, ${sentAtIso}::timestamptz)
+      RETURNING id;
+    `) as Array<{ id: number }>;
+    threadId = inserted[0].id;
+  }
+
+  if (params.externalMessageId) {
+    const existingById = (await sql`
+      SELECT id FROM whatsapp_messages
+      WHERE thread_id = ${threadId} AND external_message_id = ${params.externalMessageId}
+      LIMIT 1;
+    `) as Array<{ id: number }>;
+    if (existingById.length > 0) {
+      return { synced: true, deduplicated: true, threadId };
+    }
+  }
+
+  const recentSame = (await sql`
+    SELECT id, external_message_id
+    FROM whatsapp_messages
+    WHERE thread_id = ${threadId}
+      AND sender_type = ${senderType}
+      AND content = ${cleanText}
+      AND created_at >= NOW() - INTERVAL '60 seconds'
+    ORDER BY created_at DESC
+    LIMIT 1;
+  `) as Array<{ id: number; external_message_id: string | null }>;
+
+  if (recentSame.length > 0) {
+    if (params.externalMessageId && !recentSame[0].external_message_id) {
+      await sql`
+        UPDATE whatsapp_messages
+        SET external_message_id = ${params.externalMessageId}
+        WHERE id = ${recentSame[0].id};
+      `;
+    }
+    return { synced: true, deduplicated: true, threadId };
+  }
+
+  await sql`
+    INSERT INTO whatsapp_messages (thread_id, sender_type, content, external_message_id, created_at)
+    VALUES (${threadId}, ${senderType}, ${cleanText}, ${params.externalMessageId || null}, ${sentAtIso}::timestamptz);
+  `;
+
+  const preview =
+    senderType === "operator" ? `[Operador]: ${cleanText.slice(0, 80)}` : cleanText.slice(0, 140);
+  await sql`
+    UPDATE whatsapp_threads
+    SET
+      last_message_preview = ${preview},
+      last_activity = ${sentAtIso}::timestamptz
+    WHERE id = ${threadId};
+  `;
+
+  return { synced: true, deduplicated: false, threadId };
 }

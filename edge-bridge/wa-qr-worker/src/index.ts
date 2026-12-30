@@ -61,8 +61,14 @@ const TENANT_TOKEN = (process.env.TENANT_TOKEN || "carale-dev-token").trim();
 const EDGE_BRIDGE_SECRET = (process.env.EDGE_BRIDGE_SECRET || "").trim();
 
 // Modo seguro de pruebas anti-ban:
+// - WA_AUTO_REPLY_ENABLED: kill switch duro de respuestas automáticas de Caralita (default "false" — solo "true"/"1"/"yes"/"on" habilita auto-reply)
 // - WA_PUBLIC_TRIGGER_KEYWORD: palabra seña requerida en sesión pública (default "caralita"; usar "*" o "off" para desactivar en producción)
 // - WA_MAX_REPLIES_PER_MIN: tope duro de respuestas salientes por minuto (default 6)
+// - WA_TIMEZONE: zona horaria operativa (default "America/Argentina/Buenos_Aires")
+const WA_AUTO_REPLY_ENABLED = /^(1|true|yes|on)$/i.test(
+  (process.env.WA_AUTO_REPLY_ENABLED ?? "false").trim()
+);
+const WA_TIMEZONE = (process.env.WA_TIMEZONE || "America/Argentina/Buenos_Aires").trim();
 const RAW_PUBLIC_TRIGGER = (process.env.WA_PUBLIC_TRIGGER_KEYWORD ?? "caralita").trim().toLowerCase();
 const PUBLIC_TRIGGER_KEYWORD =
   RAW_PUBLIC_TRIGGER === "*" || RAW_PUBLIC_TRIGGER === "off" || RAW_PUBLIC_TRIGGER === "none"
@@ -107,30 +113,94 @@ interface PendingSenderBatch {
   pushName: string | null;
   texts: string[];
   externalMessageId: string | null;
+  messageTimestampIso: string;
   timer: ReturnType<typeof setTimeout>;
 }
 const pendingDebounceBySender = new Map<string, PendingSenderBatch>();
 
-// Cooldown por remitente y freno de repetición para fallbacks/intermitencias
-const lastReplyBySender = new Map<string, { at: number; isFallback: boolean }>();
+// Cooldown por remitente, estado botSuppressed y freno anti-repetición para saludos/fallbacks/intermitencias
+interface SenderReplyState {
+  at: number;
+  isFallback: boolean;
+  isGreeting: boolean;
+  normalizedText: string;
+  suppressed: boolean;
+}
+const lastReplyBySender = new Map<string, SenderReplyState>();
 
 function getSenderKey(session: SessionKey, from: string): string {
   const digits = from.replace(/\D/g, "");
   return `${session}:${digits || from}`;
 }
 
+function normalizeReplyForDedup(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function isFallbackOrIntermittencyReply(text: string): boolean {
-  return /(intermitencia|no pude procesar|no puedo completar|intenta(?:r)? nuevamente|derivamos|requiere asesor|en este momento no puedo)/i.test(
+  return /(intermitencia|no pude procesar|no puedo completar|intenta(?:r)? nuevamente|derivamos|requiere asesor|en este momento no puedo|guardia t[eé]cnica|equipo de guardia)/i.test(
     text
   );
 }
 
+function isGreetingReply(text: string): boolean {
+  const normalized = normalizeReplyForDedup(text);
+  return (
+    /^(hola|buen(?:os|as)?\s+(?:dias?|tardes?|noches?)|bienvenid[oa])\b/.test(normalized) ||
+    /(soy caralita|te habla caralita|asistente (?:virtual|inteligente) de carale)/.test(normalized)
+  );
+}
+
+function markSenderSuppressed(senderKey: string, suppressed: boolean): void {
+  const prev = lastReplyBySender.get(senderKey);
+  lastReplyBySender.set(senderKey, {
+    at: prev?.at ?? 0,
+    isFallback: prev?.isFallback ?? false,
+    isGreeting: prev?.isGreeting ?? false,
+    normalizedText: prev?.normalizedText ?? "",
+    suppressed,
+  });
+}
+
 function canReplyToSender(
   senderKey: string,
+  candidateText: string,
   isFallback: boolean
 ): { allowed: boolean; reason?: string } {
   const prev = lastReplyBySender.get(senderKey);
   if (!prev) return { allowed: true };
+  if (prev.suppressed) {
+    return {
+      allowed: false,
+      reason: "hilo en Requiere Asesor (botSuppressed)",
+    };
+  }
+  const normalizedCandidate = normalizeReplyForDedup(candidateText);
+  const isGreeting = isGreetingReply(candidateText);
+  if (normalizedCandidate && prev.normalizedText && normalizedCandidate === prev.normalizedText) {
+    return {
+      allowed: false,
+      reason: "freno anti-repetición (mismo mensaje que el último turno)",
+    };
+  }
+  if (isFallback && prev.isFallback) {
+    return {
+      allowed: false,
+      reason: "freno anti-repetición (repite fallback/intermitencia del último turno)",
+    };
+  }
+  if (isGreeting && prev.isGreeting) {
+    return {
+      allowed: false,
+      reason: "freno anti-repetición (repite saludo del último turno)",
+    };
+  }
   const elapsed = Date.now() - prev.at;
   if (isFallback && prev.isFallback && elapsed < FALLBACK_COOLDOWN_MS) {
     return {
@@ -138,7 +208,7 @@ function canReplyToSender(
       reason: `freno anti-repetición de aviso (${Math.ceil((FALLBACK_COOLDOWN_MS - elapsed) / 1000)}s restantes)`,
     };
   }
-  if (SENDER_COOLDOWN_MS > 0 && elapsed < SENDER_COOLDOWN_MS) {
+  if (prev.at > 0 && SENDER_COOLDOWN_MS > 0 && elapsed < SENDER_COOLDOWN_MS) {
     return {
       allowed: false,
       reason: `cooldown por remitente (${Math.ceil((SENDER_COOLDOWN_MS - elapsed) / 1000)}s restantes)`,
@@ -147,8 +217,15 @@ function canReplyToSender(
   return { allowed: true };
 }
 
-function recordSenderReply(senderKey: string, isFallback: boolean): void {
-  lastReplyBySender.set(senderKey, { at: Date.now(), isFallback });
+function recordSenderReply(senderKey: string, text: string, isFallback: boolean): void {
+  const prev = lastReplyBySender.get(senderKey);
+  lastReplyBySender.set(senderKey, {
+    at: Date.now(),
+    isFallback,
+    isGreeting: isGreetingReply(text),
+    normalizedText: normalizeReplyForDedup(text),
+    suppressed: prev?.suppressed ?? false,
+  });
   if (lastReplyBySender.size > 1000) {
     const first = lastReplyBySender.keys().next().value;
     if (first) lastReplyBySender.delete(first);
@@ -371,6 +448,51 @@ function extractMessageText(msg: WAMessage): string {
   return "";
 }
 
+async function syncOutboundToNoraCore(params: {
+  session: SessionKey;
+  to: string;
+  text: string;
+  externalMessageId: string | null;
+  senderType: "bot" | "operator";
+  sentAtIso?: string;
+}): Promise<void> {
+  const webhookPath = cartridgeState?.cartridge.webhookTarget || "/api/webhooks/whatsapp";
+  const normalizedPath = webhookPath.startsWith("/") ? webhookPath : `/${webhookPath}`;
+  const candidateBases = Array.from(new Set([NORA_CORE_URL, NORA_CLOUD_URL].filter(Boolean)));
+  const payloadBody = JSON.stringify({
+    source: "edge-bridge-qr",
+    direction: "outbound",
+    session: params.session,
+    to: params.to,
+    text: params.text,
+    senderType: params.senderType,
+    externalMessageId: params.externalMessageId,
+    sentAt: params.sentAtIso || new Date().toISOString(),
+    timezone: WA_TIMEZONE,
+  });
+
+  for (const baseUrl of candidateBases) {
+    const targetUrl = `${baseUrl}${normalizedPath}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(targetUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(EDGE_BRIDGE_SECRET ? { "x-bridge-secret": EDGE_BRIDGE_SECRET } : {}),
+        },
+        body: payloadBody,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (res.ok) return;
+    } catch {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
 async function forwardInboundToNoraCore(params: {
   session: SessionKey;
   from: string;
@@ -378,12 +500,14 @@ async function forwardInboundToNoraCore(params: {
   pushName: string | null;
   text: string;
   externalMessageId: string | null;
+  messageTimestampIso?: string;
 }): Promise<void> {
   if (cartridgeState?.killSwitch || cartridgeState?.active === false) {
     console.warn(`[WA-WORKER:${params.session}] Kill-switch activo; mensaje de ${params.from} ignorado.`);
     return;
   }
 
+  const senderKey = getSenderKey(params.session, params.from);
   const webhookPath = cartridgeState?.cartridge.webhookTarget || "/api/webhooks/whatsapp";
   const normalizedPath = webhookPath.startsWith("/") ? webhookPath : `/${webhookPath}`;
   const candidateBases = Array.from(new Set([NORA_CORE_URL, NORA_CLOUD_URL].filter(Boolean)));
@@ -396,6 +520,8 @@ async function forwardInboundToNoraCore(params: {
     pushName: params.pushName,
     text: params.text,
     externalMessageId: params.externalMessageId,
+    timestamp: params.messageTimestampIso || new Date().toISOString(),
+    timezone: WA_TIMEZONE,
   });
 
   for (const baseUrl of candidateBases) {
@@ -425,6 +551,7 @@ async function forwardInboundToNoraCore(params: {
       const data = (await res.json().catch(() => ({}))) as {
         result?: {
           botSuppressed?: boolean;
+          threadStatus?: string;
           replyText?: string;
           outbound?: { delivered?: boolean };
         };
@@ -440,17 +567,28 @@ async function forwardInboundToNoraCore(params: {
       const alreadyDelivered = Boolean(data?.result?.outbound?.delivered);
       const botSuppressed = Boolean(data?.result?.botSuppressed);
 
+      markSenderSuppressed(senderKey, botSuppressed);
+
       if (botSuppressed) {
         console.warn(
           `🔇 [WA-WORKER:${params.session}] Bot silenciado por Mesa de Entrada (requires_human) para ${params.from}. Reactivá la IA en /noc -> Mesa de Entrada.`
         );
+        return;
       }
 
-      if (replyText && !botSuppressed && !alreadyDelivered) {
-        const senderKey = getSenderKey(params.session, params.from);
+      if (!WA_AUTO_REPLY_ENABLED) {
+        if (replyText) {
+          console.warn(
+            `🛑 [WA-WORKER:${params.session}] Kill switch WA_AUTO_REPLY_ENABLED=false activo; respuesta automática bloqueada para ${params.from}.`
+          );
+        }
+        return;
+      }
+
+      if (replyText && !alreadyDelivered) {
         const singleBubbleText = formatSingleBubbleReply(replyText);
         const isFallback = isFallbackOrIntermittencyReply(singleBubbleText);
-        const gate = canReplyToSender(senderKey, isFallback);
+        const gate = canReplyToSender(senderKey, singleBubbleText, isFallback);
 
         if (!gate.allowed) {
           console.log(
@@ -462,15 +600,24 @@ async function forwardInboundToNoraCore(params: {
         const targetSession = sessions[params.session];
         if (targetSession.connected && targetSession.socket) {
           await enqueueHumanizedSend(async () => {
-            if (!targetSession.connected || !targetSession.socket) return;
+            if (!WA_AUTO_REPLY_ENABLED || !targetSession.connected || !targetSession.socket) return;
             try {
               const sent = await targetSession.socket.sendMessage(params.remoteJid, {
                 text: singleBubbleText,
               });
-              rememberBotSentId(sent?.key?.id);
-              recordSenderReply(senderKey, isFallback);
+              const sentId = sent?.key?.id || null;
+              rememberBotSentId(sentId);
+              recordSenderReply(senderKey, singleBubbleText, isFallback);
+              void syncOutboundToNoraCore({
+                session: params.session,
+                to: params.from,
+                text: singleBubbleText,
+                externalMessageId: sentId,
+                senderType: "bot",
+                sentAtIso: new Date().toISOString(),
+              });
               console.log(
-                `📤 [WA-WORKER:${params.session}] Respuesta consolidada entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
+                `📤 [WA-WORKER:${params.session}] Respuesta consolidada entregada a ${params.remoteJid} (ID: ${sentId || "ok"})`
               );
             } catch (sendErr) {
               console.error(
@@ -491,10 +638,17 @@ async function forwardInboundToNoraCore(params: {
     }
   }
 
-  // Derivación limpia ante falla total del Core: un único mensaje con opciones 1/2/3 y freno anti-repetición
+  // Derivación limpia ante falla total del Core: respetando kill switch duro y freno anti-repetición
+  if (!WA_AUTO_REPLY_ENABLED) {
+    console.warn(
+      `🛑 [WA-WORKER:${params.session}] Kill switch WA_AUTO_REPLY_ENABLED=false activo; derivación automática omitida para ${params.from}.`
+    );
+    return;
+  }
+
   if (params.session === "public") {
-    const senderKey = getSenderKey(params.session, params.from);
-    const gate = canReplyToSender(senderKey, true);
+    const escalationText = buildCleanEscalationMessage();
+    const gate = canReplyToSender(senderKey, escalationText, true);
     if (!gate.allowed) {
       console.log(
         `⏳ [WA-WORKER:public] Aviso de derivación omitido para ${params.from} por ${gate.reason}.`
@@ -503,17 +657,25 @@ async function forwardInboundToNoraCore(params: {
     }
     const targetSession = sessions[params.session];
     if (targetSession.connected && targetSession.socket) {
-      const escalationText = buildCleanEscalationMessage();
       await enqueueHumanizedSend(async () => {
-        if (!targetSession.connected || !targetSession.socket) return;
+        if (!WA_AUTO_REPLY_ENABLED || !targetSession.connected || !targetSession.socket) return;
         try {
           const sent = await targetSession.socket.sendMessage(params.remoteJid, {
             text: escalationText,
           });
-          rememberBotSentId(sent?.key?.id);
-          recordSenderReply(senderKey, true);
+          const sentId = sent?.key?.id || null;
+          rememberBotSentId(sentId);
+          recordSenderReply(senderKey, escalationText, true);
+          void syncOutboundToNoraCore({
+            session: params.session,
+            to: params.from,
+            text: escalationText,
+            externalMessageId: sentId,
+            senderType: "bot",
+            sentAtIso: new Date().toISOString(),
+          });
           console.log(
-            `📤 [WA-WORKER:public] Derivación única entregada a ${params.remoteJid} (ID: ${sent?.key?.id || "ok"})`
+            `📤 [WA-WORKER:public] Derivación única entregada a ${params.remoteJid} (ID: ${sentId || "ok"})`
           );
         } catch (sendErr) {
           console.error(
@@ -734,6 +896,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
         }
 
         const pushName = msg.pushName || null;
+        const messageTimestampIso = new Date(msgTs * 1000).toISOString();
 
         console.log(
           `💬 [WA-WORKER:${sessionKey}] Entrante de ${from} [in=${remoteJid} -> reply=${replyJid}] (${pushName || "Sin nombre"}): "${text.slice(0, 80)}"`
@@ -745,8 +908,11 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           pushName: string | null;
           text: string;
           externalMessageId: string | null;
+          messageTimestampIso: string;
         }) => {
-          sock.sendPresenceUpdate("composing", turn.remoteJid).catch(() => {});
+          if (WA_AUTO_REPLY_ENABLED) {
+            sock.sendPresenceUpdate("composing", turn.remoteJid).catch(() => {});
+          }
           await forwardInboundToNoraCore({
             session: sessionKey,
             from: turn.from,
@@ -754,8 +920,11 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
             pushName: turn.pushName,
             text: turn.text,
             externalMessageId: turn.externalMessageId,
+            messageTimestampIso: turn.messageTimestampIso,
           });
-          sock.sendPresenceUpdate("paused", turn.remoteJid).catch(() => {});
+          if (WA_AUTO_REPLY_ENABLED) {
+            sock.sendPresenceUpdate("paused", turn.remoteJid).catch(() => {});
+          }
         };
 
         if (DEBOUNCE_MS <= 0) {
@@ -765,6 +934,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
             pushName,
             text,
             externalMessageId,
+            messageTimestampIso,
           });
           continue;
         }
@@ -779,6 +949,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
           existingBatch.remoteJid = replyJid;
           existingBatch.pushName = pushName || existingBatch.pushName;
           existingBatch.externalMessageId = externalMessageId || existingBatch.externalMessageId;
+          existingBatch.messageTimestampIso = messageTimestampIso;
           existingBatch.timer = setTimeout(() => {
             pendingDebounceBySender.delete(senderKey);
             const consolidatedText = existingBatch.texts.join("\n").trim();
@@ -788,6 +959,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
               pushName: existingBatch.pushName,
               text: consolidatedText,
               externalMessageId: existingBatch.externalMessageId,
+              messageTimestampIso: existingBatch.messageTimestampIso,
             });
           }, DEBOUNCE_MS);
         } else {
@@ -798,6 +970,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
             pushName,
             texts: [text],
             externalMessageId,
+            messageTimestampIso,
             timer: setTimeout(() => {
               pendingDebounceBySender.delete(senderKey);
               const consolidatedText = batch.texts.join("\n").trim();
@@ -807,6 +980,7 @@ async function startBaileysSession(sessionKey: SessionKey): Promise<void> {
                 pushName: batch.pushName,
                 text: consolidatedText,
                 externalMessageId: batch.externalMessageId,
+                messageTimestampIso: batch.messageTimestampIso,
               });
             }, DEBOUNCE_MS),
           };
@@ -843,6 +1017,8 @@ function serializeStatus() {
     service: "nora-edge-bridge-wa-qr-worker",
     workerPort: WORKER_PORT,
     coreUrl: NORA_CORE_URL,
+    autoReplyEnabled: WA_AUTO_REPLY_ENABLED,
+    timezone: WA_TIMEZONE,
     cubeDiscovery,
     cartridge: cartridgeState,
     sessions: {
@@ -1107,7 +1283,13 @@ function renderQrDashboardHtml(): string {
       const timeEl = document.getElementById("time-" + key);
 
       if (timeEl && s.lastEventAt) {
-        timeEl.textContent = "Evento: " + new Date(s.lastEventAt).toLocaleTimeString();
+        timeEl.textContent = "Evento: " + new Date(s.lastEventAt).toLocaleTimeString("es-AR", {
+          timeZone: "America/Argentina/Buenos_Aires",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        });
       }
 
       if (s.connected) {
@@ -1299,14 +1481,28 @@ function createWorkerHttpServer(): http.Server {
           ? toRaw
           : lastJidByPhone.get(cleanDigits) || `${cleanDigits}@s.whatsapp.net`;
         const sent = await targetSession.socket.sendMessage(jid, { text });
-        rememberBotSentId(sent?.key?.id);
+        const sentId = sent?.key?.id || null;
+        rememberBotSentId(sentId);
 
-        console.log(`📤 [WA-WORKER:${sessionKey}] Enviado a ${jid} (ID: ${sent?.key?.id})`);
+        const normalizedTo = `+${cleanDigits || toRaw.replace(/\D/g, "")}`;
+        const senderType: "bot" | "operator" = body.senderType === "bot" ? "bot" : "operator";
+        if (body.skipNocSync !== true) {
+          void syncOutboundToNoraCore({
+            session: sessionKey,
+            to: normalizedTo,
+            text,
+            externalMessageId: sentId,
+            senderType,
+            sentAtIso: new Date().toISOString(),
+          });
+        }
+
+        console.log(`📤 [WA-WORKER:${sessionKey}] Enviado a ${jid} (ID: ${sentId})`);
         sendJson(res, 200, {
           ok: true,
           session: sessionKey,
-          to: `+${cleanDigits}`,
-          messageId: sent?.key?.id || null,
+          to: normalizedTo,
+          messageId: sentId,
         });
       } catch (err) {
         console.error("[WA-WORKER SEND ERROR]:", err);
@@ -1432,7 +1628,9 @@ async function bootstrap(): Promise<void> {
     console.log(
       `🛡️ [ANTI-BAN]    Seña pública:       ${
         PUBLIC_TRIGGER_KEYWORD ? `"${PUBLIC_TRIGGER_KEYWORD}" (solo responde si la nombran)` : "DESACTIVADA (responde todo)"
-      } | Tope: ${MAX_REPLIES_PER_MIN} msg/min`
+      } | Tope: ${MAX_REPLIES_PER_MIN} msg/min | Auto-Reply: ${
+        WA_AUTO_REPLY_ENABLED ? "ACTIVO" : "BLOQUEADO (WA_AUTO_REPLY_ENABLED=false)"
+      } | TZ: ${WA_TIMEZONE}`
     );
     console.log("==================================================================");
   });
