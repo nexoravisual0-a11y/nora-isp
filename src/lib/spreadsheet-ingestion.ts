@@ -48,7 +48,7 @@ export interface ReconciliationSummary {
 export interface SpreadsheetIngestionDraft {
   fileName: string;
   suggestedTitle: string;
-  sourceType: "xlsx" | "xls";
+  sourceType: "xlsx" | "xls" | "csv";
   recommendedVisibility: DocVisibility;
   publicContent: string;
   internalContent: string;
@@ -104,7 +104,38 @@ const INTERNAL_HEADER_PATTERNS = [
   /admin|encargad|portero|contacto|tel[eé]fono|cel|whatsapp|mail|correo|nota|observaci[oó]n|comentario|llave|acceso|interno|pulpo|responsable/i,
 ];
 
-const PHONE_REGEX = /(?:\+?54\s*9?\s*)?(?:0?11|15|\d{2,4})[\s.-]*\d{3,4}[\s.-]*\d{3,4}/g;
+const PHONE_REGEX =
+  /(?:\+?54\s*9?\s*)?(?:\(?0?11\)?|\(?15\)?|\(?\d{2,4}\)?)(?:[\s.-]*\d{3,4}){2}/g;
+
+export function normalizeHeaderKey(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+}
+
+export function isPhoneHeader(header: string): boolean {
+  const norm = normalizeHeaderKey(header);
+  if (!norm) return false;
+  return /^(?:CEL DE CONTACTO|CELULAR(?: DE CONTACTO)?|TELEFONO(?: DE CONTACTO)?|TEL(?:EFONO)?|WHATSAPP|WSP|MOVIL|CEL|NRO(?: DE)? (?:CONTACTO|TELEFONO|CELULAR))$/.test(
+    norm
+  ) || /\b(?:CEL DE CONTACTO|CELULAR|TELEFONO|WHATSAPP|WSP|MOVIL)\b/.test(norm);
+}
+
+export function normalizeArgentinePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 8) return raw.replace(/\s+/g, " ").trim();
+  if (digits.startsWith("549") && digits.length >= 12) return digits;
+  if (digits.startsWith("54") && digits.length === 12) return `549${digits.slice(2)}`;
+  if (digits.startsWith("011") && digits.length === 11) return `549${digits.slice(1)}`;
+  if (digits.startsWith("11") && digits.length === 10) return `549${digits}`;
+  if (digits.startsWith("15") && digits.length === 10) return `54911${digits.slice(2)}`;
+  if (digits.length === 8) return `54911${digits}`;
+  if (digits.length === 10) return `549${digits}`;
+  return digits;
+}
 
 export function colNumberToLetter(col: number): string {
   let n = col;
@@ -213,8 +244,12 @@ async function parseXlsxWithExcelJS(buffer: Buffer): Promise<ParsedSheetGrid[]> 
       const cells: ExtractedCell[] = [];
       let hasAnyContent = false;
 
-      // Recorrer hasta el máximo de columnas usadas en la fila o en la hoja
-      const maxCol = Math.max(colCount, row.cellCount || 0);
+      // Recorrer hasta el máximo real de columnas usadas en la fila o en la hoja (sin cortar columnas finales)
+      let maxCellColInRow = 0;
+      row.eachCell({ includeEmpty: false }, (_cell, colNumber) => {
+        if (colNumber > maxCellColInRow) maxCellColInRow = colNumber;
+      });
+      const maxCol = Math.max(colCount, row.cellCount || 0, maxCellColInRow);
       for (let c = 1; c <= maxCol; c++) {
         const cell = row.getCell(c);
         const text = cellValueToString(cell.value);
@@ -306,8 +341,8 @@ function isLikelyHeaderRow(cells: ExtractedCell[]): boolean {
   const nonEmpty = cells.filter((c) => c.text.length > 0);
   if (nonEmpty.length < 2) return false;
   const headerKeywords =
-    /torre|edificio|lote|manzana|\bmz\b|\bmza\b|sitio|nodo|usuario|c[oó]digo|nombre|admin|contacto|tel[eé]fono|\btel\b|cel|direcci[oó]n|calle|nota|observaci[oó]n|horario|aviso|plan|zona|barrio|encargad|mail|correo|estado/i;
-  const matches = nonEmpty.filter((c) => headerKeywords.test(c.text)).length;
+    /torre|edificio|lote|manzana|\bmz\b|\bmza\b|sitio|nodo|usuario|c[oó]digo|nombre|admin|contacto|tel[eé]fono|\btel\b|cel|whatsapp|wsp|direcci[oó]n|calle|nota|observaci[oó]n|horario|aviso|plan|zona|barrio|encargad|mail|correo|estado/i;
+  const matches = nonEmpty.filter((c) => headerKeywords.test(c.text) || isPhoneHeader(c.text)).length;
   const mostlyShortText = nonEmpty.every((c) => c.text.length <= 45 && !PHONE_REGEX.test(c.text));
   return matches >= 1 && mostlyShortText;
 }
@@ -394,12 +429,25 @@ export function extractEntityAliases(fields: Record<string, string>, entityName:
 
 export const extractTowerAliases = extractEntityAliases;
 
-function extractPhonesAndRemainder(text: string): { phones: string[]; remainder: string; wasMixed: boolean } {
+function extractPhonesAndRemainder(
+  text: string,
+  treatAsPhoneColumn = false
+): { phones: string[]; remainder: string; wasMixed: boolean } {
   const matches = text.match(PHONE_REGEX);
   if (!matches || matches.length === 0) {
+    if (treatAsPhoneColumn) {
+      const digitsOnly = text.replace(/\D/g, "");
+      if (digitsOnly.length >= 8 && digitsOnly.length <= 15) {
+        return {
+          phones: [normalizeArgentinePhone(digitsOnly)],
+          remainder: "",
+          wasMixed: false,
+        };
+      }
+    }
     return { phones: [], remainder: text.trim(), wasMixed: false };
   }
-  const phones = Array.from(new Set(matches.map((m) => m.replace(/\s+/g, " ").trim())));
+  const phones = Array.from(new Set(matches.map((m) => normalizeArgentinePhone(m))));
   let remainder = text;
   for (const m of matches) {
     remainder = remainder.replace(m, " ");
@@ -508,9 +556,13 @@ function normalizeSheet(sheet: ParsedSheetGrid): {
       const fieldLabel = headerName || inferFieldLabelFromContent(cell.text, `Columna ${cell.colLetter}`);
       fields[fieldLabel] = cell.text;
 
-      // Detectar teléfonos y nombres mezclados en una misma celda
-      const { phones: foundPhones, remainder, wasMixed } = extractPhonesAndRemainder(cell.text);
-      const isContactCol = /admin|contacto|encargad|portero|responsable/i.test(fieldLabel);
+      // Detectar teléfonos y nombres mezclados en una misma celda (respetando alias de columna telefónica)
+      const isPhoneCol = isPhoneHeader(fieldLabel);
+      const { phones: foundPhones, remainder, wasMixed } = extractPhonesAndRemainder(
+        cell.text,
+        isPhoneCol
+      );
+      const isContactCol = !isPhoneCol && /admin|contacto|encargad|portero|responsable/i.test(fieldLabel);
       if (foundPhones.length > 0) {
         for (const p of foundPhones) {
           if (!phones.includes(p)) phones.push(p);
@@ -684,9 +736,10 @@ export async function parseSpreadsheetBuffer(
   const lower = fileName.trim().toLowerCase();
   const isXlsx = lower.endsWith(".xlsx");
   const isXls = lower.endsWith(".xls");
+  const isCsv = lower.endsWith(".csv");
 
-  if (!isXlsx && !isXls) {
-    throw new Error("Solo se admiten planillas .xlsx o .xls en este analizador.");
+  if (!isXlsx && !isXls && !isCsv) {
+    throw new Error("Solo se admiten planillas .xlsx, .xls o .csv en este analizador.");
   }
 
   let sheets: ParsedSheetGrid[];
@@ -726,7 +779,7 @@ export async function parseSpreadsheetBuffer(
     totalColorCounts.otro += colorCounts.otro;
   }
 
-  const suggestedTitle = fileName.replace(/\.(xlsx|xls)$/i, "").replace(/\s+/g, " ").trim() || "Planilla operativa";
+  const suggestedTitle = fileName.replace(/\.(xlsx|xls|csv)$/i, "").replace(/\s+/g, " ").trim() || "Planilla operativa";
   const publicContent = buildPublicMarkdown(suggestedTitle, allEntities);
   const internalContent = buildInternalMarkdown(suggestedTitle, allEntities);
 
@@ -765,7 +818,7 @@ export async function parseSpreadsheetBuffer(
   return {
     fileName,
     suggestedTitle,
-    sourceType: isXlsx ? "xlsx" : "xls",
+    sourceType: isXlsx ? "xlsx" : isCsv ? "csv" : "xls",
     recommendedVisibility,
     publicContent,
     internalContent,

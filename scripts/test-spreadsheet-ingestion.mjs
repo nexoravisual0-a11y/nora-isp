@@ -4,6 +4,8 @@ import {
   parseSpreadsheetBuffer,
   classifyHexColor,
   extractTowerAliases,
+  isPhoneHeader,
+  normalizeArgentinePhone,
 } from "../src/lib/spreadsheet-ingestion.ts";
 import { CARALITA_PUBLIC_PROMPT } from "../src/lib/caralita-public-prompt.ts";
 
@@ -118,7 +120,7 @@ async function runTests() {
   assert.ok(dkt10.aliases.includes("Torre 10"));
   assert.ok(dkt10.aliases.includes("Torres del Doke Torre 10"));
   assert.ok(dkt10.contacts.includes("Jorge Ruiz"));
-  assert.ok(dkt10.phones.includes("11-9988-7766"));
+  assert.ok(dkt10.phones.includes("5491199887766"));
 
   // Verificar contenido público vs blindaje interno en formato DKT
   assert.equal(dktDraft.recommendedVisibility, "mixed");
@@ -168,7 +170,46 @@ async function runTests() {
   assert.ok(!genDraft.publicContent.includes("Suele quejarse"));
   assert.ok(genDraft.internalContent.includes("Suele quejarse"));
 
-  // 5. Regla explícita en el prompt público de Caralita (incluyendo cierre guiado de faltantes)
+  // 5. Regresión: ADMINISTRADORES DE LAS TORRES con CEL DE CONTACTO en última columna,
+  // teléfonos con espacios/guiones/paréntesis/número, nota suelta en E3 y CSV con WHATSAPP
+  assert.equal(isPhoneHeader("CEL DE CONTACTO"), true);
+  assert.equal(isPhoneHeader("Celular"), true);
+  assert.equal(isPhoneHeader("Teléfono"), true);
+  assert.equal(isPhoneHeader("WHATSAPP"), true);
+  assert.equal(normalizeArgentinePhone("11 2363-2629"), "5491123632629");
+  assert.equal(normalizeArgentinePhone("(11) 4455-6677"), "5491144556677");
+  assert.equal(normalizeArgentinePhone("1155667788"), "5491155667788");
+
+  const wbCel = new ExcelJS.Workbook();
+  const wsCel = wbCel.addWorksheet("Administradores");
+  wsCel.getCell("A1").value = "ADMINISTRADORES DE LAS TORRES";
+  wsCel.getRow(2).values = ["TORRE", "ADMINISTRADOR", "OBSERVACIONES", "CEL DE CONTACTO"];
+  wsCel.getCell("A3").value = "Torre 1";
+  wsCel.getCell("A3").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF92D050" } };
+  wsCel.getCell("B3").value = "María López";
+  wsCel.getCell("C3").value = "Acceso directo";
+  wsCel.getCell("D3").value = "11 2363-2629";
+  wsCel.getCell("E3").value = "Nota suelta fuera de grilla";
+  wsCel.getCell("A4").value = "Torre 2";
+  wsCel.getCell("B4").value = "Pedro Díaz";
+  wsCel.getCell("C4").value = "Avisar antes";
+  wsCel.getCell("D4").value = 1155667788;
+  const celBuffer = Buffer.from(await wbCel.xlsx.writeBuffer());
+  const celDraft = await parseSpreadsheetBuffer(celBuffer, "ADMINISTRADORES DE LAS TORRES.xlsx");
+  assert.equal(celDraft.entities.length, 2);
+  assert.deepEqual(celDraft.entities[0].phones, ["5491123632629"]);
+  assert.equal(celDraft.entities[0].extraNotes[0]?.cell, "E3");
+  assert.deepEqual(celDraft.entities[1].phones, ["5491155667788"]);
+  assert.ok(celDraft.internalContent.includes("5491123632629"));
+  assert.ok(!celDraft.publicContent.includes("5491123632629"));
+
+  const csvBuffer = Buffer.from("TORRE,ADMINISTRADOR,WHATSAPP\nTorre 3,Sofía Vera,(11) 4455-6677\n", "utf-8");
+  const csvDraft = await parseSpreadsheetBuffer(csvBuffer, "torres-whatsapp.csv");
+  assert.equal(csvDraft.sourceType, "csv");
+  assert.equal(csvDraft.entities.length, 1);
+  assert.deepEqual(csvDraft.entities[0].phones, ["5491144556677"]);
+
+  // 6. Regla explícita en el prompt público de Caralita (incluyendo cierre guiado de faltantes)
   assert.match(CARALITA_PUBLIC_PROMPT, /USO PRIORITARIO DE LA BASE DE CONOCIMIENTO ACTIVA/i);
   assert.match(CARALITA_PUBLIC_PROMPT, /DKT01\.\.DKT11/i);
   assert.match(CARALITA_PUBLIC_PROMPT, /una sola pregunta concreta/i);
