@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import ExcelJS from "exceljs";
 import * as XLSX from "xlsx";
 
@@ -48,12 +49,424 @@ export interface ReconciliationSummary {
 export interface SpreadsheetIngestionDraft {
   fileName: string;
   suggestedTitle: string;
-  sourceType: "xlsx" | "xls" | "csv";
+  sourceType: "xlsx" | "xls" | "csv" | "vcf" | "zip" | "batch";
   recommendedVisibility: DocVisibility;
   publicContent: string;
   internalContent: string;
   entities: NormalizedEntityDraft[];
   reconciliation: ReconciliationSummary;
+}
+
+const ALLOWED_INGESTION_EXTENSIONS = new Set([".csv", ".xlsx", ".xls", ".vcf", ".zip"]);
+const ALLOWED_TABULAR_EXTENSIONS = new Set([".csv", ".xlsx", ".xls", ".vcf"]);
+const SENSITIVE_FILENAME_REGEX =
+  /(clave|password|passwd|secret|token|credencial|credential|\.env|private[_-]?key|id_rsa|cert|pem)/i;
+const BLOCKED_EXTENSION_REGEX =
+  /\.(pdf|txt|exe|bat|cmd|sh|ps1|msi|dll|js|mjs|cjs|ts|tsx|py|php|rb|jar|doc|docx|rtf|jpg|jpeg|png|gif|webp|mp3|mp4|mov|rar|7z)$/i;
+
+export function getFileExtension(fileName: string): string {
+  const clean = fileName.trim().toLowerCase();
+  const dot = clean.lastIndexOf(".");
+  return dot >= 0 ? clean.slice(dot) : "";
+}
+
+export function isBlockedIngestionFile(fileName: string): { blocked: boolean; reason?: string } {
+  const base = fileName.replace(/\\/g, "/").split("/").pop()?.trim() || "";
+  if (!base || base.startsWith(".") || fileName.includes("__MACOSX/")) {
+    return { blocked: true, reason: "Archivo oculto o metadato de sistema excluido." };
+  }
+  if (SENSITIVE_FILENAME_REGEX.test(base)) {
+    return { blocked: true, reason: "Archivo sensible excluido por política de seguridad." };
+  }
+  if (BLOCKED_EXTENSION_REGEX.test(base)) {
+    return { blocked: true, reason: "Formato no tabular o ejecutable bloqueado." };
+  }
+  const ext = getFileExtension(base);
+  if (!ALLOWED_INGESTION_EXTENSIONS.has(ext)) {
+    return { blocked: true, reason: "Extensión no permitida (solo .csv, .xlsx, .xls, .vcf o .zip)." };
+  }
+  return { blocked: false };
+}
+
+function decodeTextBuffer(buffer: Buffer): string {
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return buffer.subarray(2).toString("utf16le");
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf) {
+    return buffer.subarray(3).toString("utf8");
+  }
+  const utf8 = buffer.toString("utf8");
+  if (utf8.includes("\uFFFD")) {
+    return buffer.toString("latin1");
+  }
+  return utf8;
+}
+
+function detectCsvDelimiter(sample: string): string {
+  const candidates = [",", ";", "\t", "|"];
+  const lines = sample
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  let best = ",";
+  let bestScore = -1;
+  for (const delim of candidates) {
+    let score = 0;
+    for (const line of lines) {
+      let inQuotes = false;
+      let count = 0;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') inQuotes = !inQuotes;
+        else if (!inQuotes && ch === delim) count++;
+      }
+      score += count;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = delim;
+    }
+  }
+  return best;
+}
+
+function parseCsvRows(text: string, delimiter: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(field.trim());
+      field = "";
+    } else if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field.trim());
+      if (row.some((c) => c.length > 0)) {
+        rows.push(row);
+      }
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field.trim());
+  if (row.some((c) => c.length > 0)) {
+    rows.push(row);
+  }
+  return rows;
+}
+
+function parseCsvBuffer(buffer: Buffer, sheetName: string): ParsedSheetGrid[] {
+  const text = decodeTextBuffer(buffer);
+  const delimiter = detectCsvDelimiter(text);
+  const rawRows = parseCsvRows(text, delimiter);
+  const rows: Array<{ rowNumber: number; cells: ExtractedCell[] }> = [];
+
+  for (let r = 0; r < rawRows.length; r++) {
+    const cols = rawRows[r];
+    const cells: ExtractedCell[] = [];
+    for (let c = 0; c < cols.length; c++) {
+      const val = cols[c];
+      if (!val) continue;
+      const colNum = c + 1;
+      const colLetter = colNumberToLetter(colNum);
+      cells.push({
+        col: colNum,
+        colLetter,
+        address: `${colLetter}${r + 1}`,
+        text: val,
+        bold: r === 0,
+        fillHex: null,
+        colorSemantic: null,
+      });
+    }
+    if (cells.length > 0) {
+      rows.push({ rowNumber: r + 1, cells });
+    }
+  }
+
+  return rows.length > 0 ? [{ sheetName, rows }] : [];
+}
+
+function decodeQuotedPrintable(input: string): string {
+  const unfolded = input.replace(/=\r?\n/g, "");
+  const bytes: number[] = [];
+  for (let i = 0; i < unfolded.length; i++) {
+    if (unfolded[i] === "=" && /^[0-9A-Fa-f]{2}$/.test(unfolded.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(unfolded.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(unfolded.charCodeAt(i));
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+function parseVcfBuffer(buffer: Buffer, sheetName: string): ParsedSheetGrid[] {
+  const text = decodeTextBuffer(buffer).replace(/\r\n[ \t]/g, "").replace(/\n[ \t]/g, "");
+  const cards = text.split(/BEGIN:VCARD/i).slice(1);
+  const rows: Array<{ rowNumber: number; cells: ExtractedCell[] }> = [];
+
+  const headerTexts = ["Nombre", "Teléfono", "Rol", "Organización", "Email", "Notas"];
+  rows.push({
+    rowNumber: 1,
+    cells: headerTexts.map((h, idx) => ({
+      col: idx + 1,
+      colLetter: colNumberToLetter(idx + 1),
+      address: `${colNumberToLetter(idx + 1)}1`,
+      text: h,
+      bold: true,
+      fillHex: null,
+      colorSemantic: null,
+    })),
+  });
+
+  let rowNum = 2;
+  for (const card of cards) {
+    const endIdx = card.search(/END:VCARD/i);
+    const body = endIdx >= 0 ? card.slice(0, endIdx) : card;
+    const lines = body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+    let fullName = "";
+    const phones: string[] = [];
+    let org = "";
+    let role = "";
+    let email = "";
+    const notes: string[] = [];
+
+    for (const line of lines) {
+      const colonIdx = line.indexOf(":");
+      if (colonIdx <= 0) continue;
+      const meta = line.slice(0, colonIdx).toUpperCase();
+      let value = line.slice(colonIdx + 1).trim();
+      if (meta.includes("QUOTED-PRINTABLE")) {
+        value = decodeQuotedPrintable(value);
+      }
+      value = value.replace(/\\n/gi, " ").replace(/\\,/g, ",").replace(/\\;/g, ";").trim();
+      if (!value) continue;
+
+      if (meta === "FN" || meta.startsWith("FN;")) {
+        fullName = value;
+      } else if (!fullName && (meta === "N" || meta.startsWith("N;"))) {
+        const parts = value.split(";").filter(Boolean);
+        if (parts.length > 0) fullName = parts.reverse().join(" ").trim();
+      } else if (meta === "TEL" || meta.startsWith("TEL;")) {
+        phones.push(normalizeArgentinePhone(value));
+      } else if (meta === "ORG" || meta.startsWith("ORG;")) {
+        org = value.replace(/;/g, " ").trim();
+      } else if (meta === "ROLE" || meta.startsWith("ROLE;") || meta === "TITLE" || meta.startsWith("TITLE;") || meta === "CATEGORIES" || meta.startsWith("CATEGORIES;")) {
+        role = role ? `${role} ${value}` : value;
+      } else if (meta === "EMAIL" || meta.startsWith("EMAIL;")) {
+        if (!email) email = value;
+      } else if (meta === "NOTE" || meta.startsWith("NOTE;")) {
+        notes.push(value);
+      }
+    }
+
+    if (!fullName && phones.length === 0) continue;
+    const inferredRole = inferContactRole(`${fullName} ${org} ${role} ${notes.join(" ")}`, sheetName);
+    const values = [
+      fullName || phones[0] || "Contacto sin nombre",
+      Array.from(new Set(phones)).join(" / "),
+      inferredRole,
+      org,
+      email,
+      notes.join(" | "),
+    ];
+    const cells: ExtractedCell[] = [];
+    values.forEach((v, idx) => {
+      if (!v) return;
+      const colNum = idx + 1;
+      const colLetter = colNumberToLetter(colNum);
+      cells.push({
+        col: colNum,
+        colLetter,
+        address: `${colLetter}${rowNum}`,
+        text: v,
+        bold: false,
+        fillHex: null,
+        colorSemantic: null,
+      });
+    });
+    if (cells.length > 0) {
+      rows.push({ rowNumber: rowNum, cells });
+      rowNum++;
+    }
+  }
+
+  return rows.length > 1 ? [{ sheetName, rows }] : [];
+}
+
+function extractEntriesFromZip(buffer: Buffer): Array<{ name: string; data: Buffer }> {
+  // Buscar End of Central Directory (EOCD: 0x06054b50)
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, buffer.length - 65557);
+  for (let i = buffer.length - 22; i >= minOffset; i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw new Error("Archivo .zip inválido o corrupto.");
+  }
+
+  const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
+  const cdOffset = buffer.readUInt32LE(eocdOffset + 16);
+  const entries: Array<{ name: string; data: Buffer }> = [];
+  let offset = cdOffset;
+  let totalUncompressed = 0;
+  const MAX_ENTRIES = 50;
+  const MAX_UNCOMPRESSED = 12 * 1024 * 1024;
+
+  for (let i = 0; i < Math.min(totalEntries, MAX_ENTRIES) && offset + 46 <= buffer.length; i++) {
+    if (buffer.readUInt32LE(offset) !== 0x02014b50) break;
+    const compressionMethod = buffer.readUInt16LE(offset + 10);
+    const compressedSize = buffer.readUInt32LE(offset + 20);
+    const uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const nameLen = buffer.readUInt16LE(offset + 28);
+    const extraLen = buffer.readUInt16LE(offset + 30);
+    const commentLen = buffer.readUInt16LE(offset + 32);
+    const localHeaderOffset = buffer.readUInt32LE(offset + 42);
+    const name = buffer.subarray(offset + 46, offset + 46 + nameLen).toString("utf8");
+    offset += 46 + nameLen + extraLen + commentLen;
+
+    if (name.endsWith("/") || uncompressedSize === 0) continue;
+    if (totalUncompressed + uncompressedSize > MAX_UNCOMPRESSED) continue;
+    if (localHeaderOffset + 30 > buffer.length || buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      continue;
+    }
+
+    const localNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    const compressedSlice = buffer.subarray(dataStart, dataStart + compressedSize);
+
+    let data: Buffer;
+    if (compressionMethod === 0) {
+      data = Buffer.from(compressedSlice);
+    } else if (compressionMethod === 8) {
+      data = zlib.inflateRawSync(compressedSlice);
+    } else {
+      continue;
+    }
+    totalUncompressed += data.length;
+    entries.push({ name, data });
+  }
+
+  return entries;
+}
+
+export type ContactRole = "cliente" | "personal" | "proveedor" | "administrador";
+
+export function inferContactRole(text: string, sourceHint = ""): ContactRole {
+  const combined = `${text} ${sourceHint}`.toLowerCase();
+  if (/(administrador|consorcio|encargad[oa]|portero|admin\b)/i.test(combined)) {
+    return "administrador";
+  }
+  if (/(proveedor|mayorista|carrier|distribuidor|insumos|ferreter|fibra\s+mayorista)/i.test(combined)) {
+    return "proveedor";
+  }
+  if (/(t[eé]cnico|cuadrilla|personal|empleado|staff|operador|\bnoc\b|carale\s+interno)/i.test(combined)) {
+    return "personal";
+  }
+  return "cliente";
+}
+
+function isContactsAgendaBatch(fileNames: string[], entities: NormalizedEntityDraft[]): boolean {
+  if (fileNames.some((f) => /\.(vcf)$/i.test(f) || /(contacto|agenda|directorio|telefono)/i.test(f))) {
+    return true;
+  }
+  const withPhones = entities.filter((e) => e.phones.length > 0).length;
+  return entities.length > 0 && withPhones / entities.length >= 0.6;
+}
+
+function deduplicateEntitiesByArgentinePhone(
+  entities: NormalizedEntityDraft[]
+): { entities: NormalizedEntityDraft[]; duplicatesMerged: number } {
+  const byPhone = new Map<string, NormalizedEntityDraft>();
+  const withoutPhone: NormalizedEntityDraft[] = [];
+  let duplicatesMerged = 0;
+
+  for (const entity of entities) {
+    const normalizedPhones = Array.from(
+      new Set(
+        entity.phones
+          .map((p) => normalizeArgentinePhone(p))
+          .filter((p) => p.replace(/\D/g, "").length >= 8)
+      )
+    );
+    const primaryPhone = normalizedPhones[0];
+    const role = inferContactRole(
+      `${entity.entityName} ${Object.values(entity.fields).join(" ")} ${entity.internalLines.join(" ")}`,
+      entity.sheetName
+    );
+    if (!entity.fields["Rol/Origen"]) {
+      entity.fields["Rol/Origen"] = role;
+    }
+    entity.phones = normalizedPhones;
+
+    if (!primaryPhone) {
+      withoutPhone.push(entity);
+      continue;
+    }
+
+    const existing = byPhone.get(primaryPhone);
+    if (!existing) {
+      byPhone.set(primaryPhone, entity);
+      continue;
+    }
+
+    duplicatesMerged++;
+    if (entity.entityName.length > existing.entityName.length && !/^(Fila|Contacto)/i.test(entity.entityName)) {
+      existing.entityName = entity.entityName;
+    }
+    existing.aliases = Array.from(new Set([...existing.aliases, ...entity.aliases]));
+    existing.contacts = Array.from(new Set([...existing.contacts, ...entity.contacts]));
+    existing.phones = Array.from(new Set([...existing.phones, ...normalizedPhones]));
+    for (const [k, v] of Object.entries(entity.fields)) {
+      if (!v) continue;
+      if (!existing.fields[k]) {
+        existing.fields[k] = v;
+      } else if (existing.fields[k] !== v && !existing.fields[k].includes(v)) {
+        existing.fields[k] = `${existing.fields[k]} | ${v}`;
+      }
+    }
+    for (const note of entity.extraNotes) {
+      if (!existing.extraNotes.some((n) => n.text === note.text)) {
+        existing.extraNotes.push(note);
+      }
+    }
+    for (const line of entity.internalLines) {
+      if (!existing.internalLines.includes(line)) {
+        existing.internalLines.push(line);
+      }
+    }
+    existing.hasBold = existing.hasBold || entity.hasBold;
+  }
+
+  return {
+    entities: [...byPhone.values(), ...withoutPhone],
+    duplicatesMerged,
+  };
 }
 
 const COLOR_MEANINGS: Record<Exclude<CellColorSemantic, null>, string> = {
@@ -729,37 +1142,85 @@ function buildInternalMarkdown(title: string, entities: NormalizedEntityDraft[])
   return lines.join("\n").trim();
 }
 
-export async function parseSpreadsheetBuffer(
+async function parseSingleTabularBuffer(
   buffer: Buffer,
   fileName: string
-): Promise<SpreadsheetIngestionDraft> {
-  const lower = fileName.trim().toLowerCase();
-  const isXlsx = lower.endsWith(".xlsx");
-  const isXls = lower.endsWith(".xls");
-  const isCsv = lower.endsWith(".csv");
-
-  if (!isXlsx && !isXls && !isCsv) {
-    throw new Error("Solo se admiten planillas .xlsx, .xls o .csv en este analizador.");
+): Promise<ParsedSheetGrid[]> {
+  const ext = getFileExtension(fileName);
+  const sheetBase = fileName.replace(/\.[^.]+$/, "").trim() || "Hoja 1";
+  if (ext === ".csv") {
+    return parseCsvBuffer(buffer, sheetBase);
   }
-
-  let sheets: ParsedSheetGrid[];
-  if (isXlsx) {
+  if (ext === ".vcf") {
+    return parseVcfBuffer(buffer, sheetBase);
+  }
+  if (ext === ".xlsx") {
     try {
-      sheets = await parseXlsxWithExcelJS(buffer);
+      return await parseXlsxWithExcelJS(buffer);
     } catch {
-      // Fallback a SheetJS si el archivo .xlsx tiene algún formato atípico
-      sheets = parseXlsWithSheetJS(buffer);
+      return parseXlsWithSheetJS(buffer);
     }
-  } else {
-    sheets = parseXlsWithSheetJS(buffer);
+  }
+  if (ext === ".xls") {
+    return parseXlsWithSheetJS(buffer);
+  }
+  throw new Error("Formato no soportado. Usá .csv, .xlsx, .xls, .vcf o .zip.");
+}
+
+export async function parseSpreadsheetBatch(
+  files: Array<{ buffer: Buffer; fileName: string }>
+): Promise<SpreadsheetIngestionDraft> {
+  if (files.length === 0) {
+    throw new Error("No se recibieron archivos para analizar.");
   }
 
-  if (sheets.length === 0) {
-    throw new Error("La planilla no contiene filas con datos legibles.");
+  const expandedFiles: Array<{ buffer: Buffer; fileName: string }> = [];
+  const skippedWarnings: string[] = [];
+
+  for (const item of files) {
+    const check = isBlockedIngestionFile(item.fileName);
+    if (check.blocked) {
+      skippedWarnings.push(`Excluido "${item.fileName}": ${check.reason}`);
+      continue;
+    }
+
+    const ext = getFileExtension(item.fileName);
+    if (ext === ".zip") {
+      const zipEntries = extractEntriesFromZip(item.buffer);
+      for (const entry of zipEntries) {
+        const entryCheck = isBlockedIngestionFile(entry.name);
+        const entryExt = getFileExtension(entry.name);
+        if (entryCheck.blocked || !ALLOWED_TABULAR_EXTENSIONS.has(entryExt)) {
+          skippedWarnings.push(`Excluido del ZIP "${entry.name}": ${entryCheck.reason || "formato no permitido"}`);
+          continue;
+        }
+        expandedFiles.push({ buffer: entry.data, fileName: entry.name });
+      }
+    } else {
+      expandedFiles.push(item);
+    }
   }
 
-  const allEntities: NormalizedEntityDraft[] = [];
-  const allAmbiguities: string[] = [];
+  if (expandedFiles.length === 0) {
+    throw new Error(
+      skippedWarnings.length > 0
+        ? `Todos los archivos fueron excluidos por seguridad o formato no permitido (${skippedWarnings[0]}).`
+        : "No se encontraron planillas ni contactos válidos (.csv, .xlsx, .xls, .vcf)."
+    );
+  }
+
+  const allSheets: ParsedSheetGrid[] = [];
+  for (const f of expandedFiles) {
+    const parsed = await parseSingleTabularBuffer(f.buffer, f.fileName);
+    allSheets.push(...parsed);
+  }
+
+  if (allSheets.length === 0) {
+    throw new Error("Los archivos no contienen filas ni contactos legibles.");
+  }
+
+  const rawEntities: NormalizedEntityDraft[] = [];
+  const allAmbiguities: string[] = [...skippedWarnings];
   const totalColorCounts: Record<Exclude<CellColorSemantic, null>, number> = {
     verde: 0,
     amarillo: 0,
@@ -768,10 +1229,10 @@ export async function parseSpreadsheetBuffer(
   };
   let totalRowsScanned = 0;
 
-  for (const sheet of sheets) {
+  for (const sheet of allSheets) {
     totalRowsScanned += sheet.rows.length;
     const { entities, ambiguities, colorCounts } = normalizeSheet(sheet);
-    allEntities.push(...entities);
+    rawEntities.push(...entities);
     allAmbiguities.push(...ambiguities);
     totalColorCounts.verde += colorCounts.verde;
     totalColorCounts.amarillo += colorCounts.amarillo;
@@ -779,18 +1240,52 @@ export async function parseSpreadsheetBuffer(
     totalColorCounts.otro += colorCounts.otro;
   }
 
-  const suggestedTitle = fileName.replace(/\.(xlsx|xls|csv)$/i, "").replace(/\s+/g, " ").trim() || "Planilla operativa";
-  const publicContent = buildPublicMarkdown(suggestedTitle, allEntities);
+  const { entities: allEntities, duplicatesMerged } = deduplicateEntitiesByArgentinePhone(rawEntities);
+  const internalOnlyAgenda = isContactsAgendaBatch(
+    expandedFiles.map((f) => f.fileName),
+    allEntities
+  );
+
+  if (internalOnlyAgenda) {
+    for (const entity of allEntities) {
+      entity.visibility = "internal";
+      entity.publicLines = [];
+      const roleVal = entity.fields["Rol/Origen"];
+      if (roleVal && !entity.internalLines.some((l) => l.startsWith("Rol/Origen:"))) {
+        entity.internalLines.unshift(`Rol/Origen: ${roleVal}`);
+      }
+      for (const [k, v] of Object.entries(entity.fields)) {
+        if (!v || k === "Rol/Origen") continue;
+        const line = `${k}: ${v}`;
+        if (!entity.internalLines.includes(line)) {
+          entity.internalLines.push(line);
+        }
+      }
+    }
+  }
+
+  const primaryName = files.length === 1 ? files[0].fileName : `Lote (${files.length} archivos)`;
+  const suggestedTitle =
+    files.length === 1
+      ? files[0].fileName.replace(/\.(xlsx|xls|csv|vcf|zip)$/i, "").replace(/\s+/g, " ").trim() || "Agenda operativa"
+      : `Agenda de Contactos (${expandedFiles.length} archivos)`;
+
+  const publicContent = internalOnlyAgenda ? "" : buildPublicMarkdown(suggestedTitle, allEntities);
   const internalContent = buildInternalMarkdown(suggestedTitle, allEntities);
 
-  const recommendedVisibility: DocVisibility =
-    publicContent && internalContent ? "mixed" : publicContent ? "public" : "internal";
+  const recommendedVisibility: DocVisibility = internalOnlyAgenda
+    ? "internal"
+    : publicContent && internalContent
+    ? "mixed"
+    : publicContent
+    ? "public"
+    : "internal";
 
   const completeCount = allEntities.filter((e) => e.warnings.length === 0).length;
   const incompleteCount = allEntities.length - completeCount;
   const extraNotesCount = allEntities.reduce((acc, e) => acc + e.extraNotes.length, 0);
   const internalItemsCount = allEntities.filter((e) => e.internalLines.length > 0).length;
-  const publicItemsCount = allEntities.filter((e) => e.publicLines.length > 0).length;
+  const publicItemsCount = internalOnlyAgenda ? 0 : allEntities.filter((e) => e.publicLines.length > 0).length;
 
   const colorLegend = (Object.keys(totalColorCounts) as Array<Exclude<CellColorSemantic, null>>)
     .filter((k) => totalColorCounts[k] > 0)
@@ -801,31 +1296,45 @@ export async function parseSpreadsheetBuffer(
     }));
 
   const parts: string[] = [
-    `Detectamos ${allEntities.length} ${allEntities.length === 1 ? "ficha" : "fichas"} en ${sheets.length} ${sheets.length === 1 ? "hoja" : "hojas"}`,
+    `Detectamos ${allEntities.length} ${allEntities.length === 1 ? "ficha" : "fichas"} en ${allSheets.length} ${allSheets.length === 1 ? "hoja" : "hojas"}`,
   ];
-  if (incompleteCount > 0) {
-    parts.push(`${incompleteCount} con datos incompletos o notas a revisar`);
+  if (duplicatesMerged > 0) {
+    parts.push(`${duplicatesMerged} duplicados unificados por teléfono argentino (549...)`);
   }
-  if (extraNotesCount > 0) {
-    parts.push(`${extraNotesCount} ${extraNotesCount === 1 ? "nota suelta" : "notas sueltas"} en columnas extra`);
+  if (skippedWarnings.length > 0) {
+    parts.push(`${skippedWarnings.length} archivo(s) sensibles o no tabulares excluidos`);
   }
-  if (internalItemsCount > 0 && publicItemsCount === 0) {
-    parts.push("todo clasificado como uso interno del equipo (no se comparte con clientes)");
+  if (internalOnlyAgenda || (internalItemsCount > 0 && publicItemsCount === 0)) {
+    parts.push("clasificado únicamente como ficha interna (nunca expuesto en respuestas públicas)");
   } else if (internalItemsCount > 0 && publicItemsCount > 0) {
     parts.push("separado automáticamente entre datos públicos para Caralita y notas internas del equipo");
   }
 
+  const singleExt = files.length === 1 ? getFileExtension(files[0].fileName) : "";
+  const sourceType: SpreadsheetIngestionDraft["sourceType"] =
+    files.length > 1
+      ? "batch"
+      : singleExt === ".xlsx"
+      ? "xlsx"
+      : singleExt === ".xls"
+      ? "xls"
+      : singleExt === ".csv"
+      ? "csv"
+      : singleExt === ".vcf"
+      ? "vcf"
+      : "zip";
+
   return {
-    fileName,
+    fileName: primaryName,
     suggestedTitle,
-    sourceType: isXlsx ? "xlsx" : isCsv ? "csv" : "xls",
+    sourceType,
     recommendedVisibility,
     publicContent,
     internalContent,
     entities: allEntities,
     reconciliation: {
       headline: `${parts.join(", ")}.`,
-      sheetNames: sheets.map((s) => s.sheetName),
+      sheetNames: allSheets.map((s) => s.sheetName),
       totalRowsScanned,
       entitiesCount: allEntities.length,
       completeCount,
@@ -837,4 +1346,11 @@ export async function parseSpreadsheetBuffer(
       ambiguities: allAmbiguities.slice(0, 30),
     },
   };
+}
+
+export async function parseSpreadsheetBuffer(
+  buffer: Buffer,
+  fileName: string
+): Promise<SpreadsheetIngestionDraft> {
+  return parseSpreadsheetBatch([{ buffer, fileName }]);
 }
